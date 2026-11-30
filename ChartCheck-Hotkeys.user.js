@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.62
+// @version      3.63
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -977,32 +977,53 @@
         return all;
     }
 
-    function earliestCourseGroup(groups, keys) {
+    function courseSerial(name) {
+        const token = courseIdToken(name);
+        const fromToken = /^c(\d+)$/.exec(token || '');
+
+        if (fromToken) return Number(fromToken[1]);
+
+        const loose = looseLabelKey(name);
+        const leading = /^(\d+)\b/.exec(loose);
+
+        return leading ? Number(leading[1]) : null;
+    }
+
+    // The current course is the highest course number (C2 is newer than C1).
+    // DOM order and a fraction total are not used: the older course is often
+    // first on the page and is often the only course that already has fractions.
+    function newestCourseGroup(groups, keys) {
         let bestKey = '';
-        let bestOrder = null;
+        let bestSerial = null;
         let tie = false;
+        let unnumbered = false;
 
         (keys || []).forEach(key => {
             const group = groups[key] || [];
-            let order = null;
+            let serial = null;
 
             group.forEach(item => {
-                if (item.order == null || !Number.isFinite(item.order)) return;
-                if (order == null || item.order < order) order = item.order;
+                const value = courseSerial(item && item.courseName);
+
+                if (value == null) return;
+                if (serial == null || value > serial) serial = value;
             });
 
-            if (order == null) return;
+            if (serial == null) {
+                unnumbered = true;
+                return;
+            }
 
-            if (bestOrder == null || order < bestOrder) {
-                bestOrder = order;
+            if (bestSerial == null || serial > bestSerial) {
+                bestSerial = serial;
                 bestKey = key;
                 tie = false;
-            } else if (order === bestOrder) {
+            } else if (serial === bestSerial) {
                 tie = true;
             }
         });
 
-        if (!bestKey || tie) return null;
+        if (unnumbered || tie || !bestKey) return null;
 
         return groups[bestKey];
     }
@@ -1062,14 +1083,14 @@
             current = list;
         } else if (keys.length === 1 && unlabeled === 0) {
             current = groups[keys[0]];
+        } else if (unlabeled > 0) {
+            // A template dropdown with no course name cannot be assigned.
+            // Passing on the named course would hide a newer course on OAK.
+            current = null;
         } else {
-            const fractionKey = courseGroupKey(fractionCourseName);
-
-            if (fractionKey && groups[fractionKey]) {
-                current = groups[fractionKey];
-            } else if (!fractionKey) {
-                current = earliestCourseGroup(groups, keys);
-            }
+            // fractionCourseName is intentionally ignored. The course that
+            // already has a fraction total is often the older course.
+            current = newestCourseGroup(groups, keys);
         }
 
         if (!current) {
@@ -1202,8 +1223,15 @@
     }
 
     function chooseCurrentCourseTemplates(described, fractionCourseName, site) {
+        const all = (described || []).filter(Boolean);
+        const pool = preferredTemplatePool(all);
+        const seen = new Set(pool);
+        const dropped = all.filter(item => (
+            !seen.has(item) && (item.visible || courseGroupKey(item.courseName))
+        ));
+
         return assessCurrentCourseTemplates(
-            preferredTemplatePool(described),
+            dropped.length ? pool.concat(dropped) : pool,
             fractionCourseName,
             site
         );
