@@ -23,11 +23,11 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-const OAK = 'The check template is OAK. Change it to the RCO or ROS template for this course. Review is stopped.';
-const WRONG = 'The check template does not match this site. Rancho needs an RCO template and Roseville needs a ROS template. Review is stopped.';
+const OAK = 'The check template is OAK. Change it to the RCO template for this course. Review is stopped.';
+const WRONG = 'The check template does not match this site. Change it to the RCO template. Review is stopped.';
 
-ok('@version 3.63', /@version\s+3\.63\b/.test(src));
-ok('no leftover 3.62', !/\b3\.62\b/.test(src));
+ok('@version 3.64', /@version\s+3\.64\b/.test(src));
+ok('no leftover 3.63', !/\b3\.63\b/.test(src));
 ok('wrong-site warning is present', src.includes(WRONG));
 ok('OAK detection is not limited to the OAK_ prefix', !/function isOakTemplateDefault\([\s\S]*?return \/\^OAK_\/i\.test/.test(src));
 
@@ -51,6 +51,9 @@ const helpers = new Function(
     + fn('courseSerial')
     + fn('newestCourseGroup')
     + fn('fractionCourseKeyFromRows')
+    + fn('oakTemplateWarning')
+    + fn('blankTemplateWarning')
+    + fn('wrongSiteTemplateWarning')
     + fn('assessCurrentCourseTemplates')
     + fn('templateIntent')
     + fn('optionTextOf')

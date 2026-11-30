@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.63
+// @version      3.64
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -892,8 +892,6 @@
 
         function warn(message) {
             setReviewNote(message, '');
-
-            try { alert(message); } catch (err) {}
         }
 
         if (!selects.length) {
@@ -939,11 +937,44 @@
         return true;
     }
 
-    const OAK_TEMPLATE_WARNING = 'The check template is OAK. Change it to the RCO or ROS template for this course. Review is stopped.';
-    const BLANK_TEMPLATE_WARNING = 'The check template is not selected. Select the RCO or ROS template for this course. Review is stopped.';
     const TEMPLATE_NOT_LOADED_WARNING = 'Template not loaded. The current course check template did not appear. Review is stopped.';
     const TEMPLATE_UNVERIFIED_WARNING = 'Template needed / cannot verify template';
-    const WRONG_SITE_TEMPLATE_WARNING = 'The check template does not match this site. Rancho needs an RCO template and Roseville needs a ROS template. Review is stopped.';
+
+    function oakTemplateWarning(site) {
+        if (site === 'rancho') {
+            return 'The check template is OAK. Change it to the RCO template for this course. Review is stopped.';
+        }
+
+        if (site === 'roseville') {
+            return 'The check template is OAK. Change it to the ROS template for this course. Review is stopped.';
+        }
+
+        return 'The check template is OAK. Change it to the RCO or ROS template for this course. Review is stopped.';
+    }
+
+    function blankTemplateWarning(site) {
+        if (site === 'rancho') {
+            return 'The check template is not selected. Select the RCO template for this course. Review is stopped.';
+        }
+
+        if (site === 'roseville') {
+            return 'The check template is not selected. Select the ROS template for this course. Review is stopped.';
+        }
+
+        return 'The check template is not selected. Select the RCO or ROS template for this course. Review is stopped.';
+    }
+
+    function wrongSiteTemplateWarning(site) {
+        if (site === 'rancho') {
+            return 'The check template does not match this site. Change it to the RCO template. Review is stopped.';
+        }
+
+        if (site === 'roseville') {
+            return 'The check template does not match this site. Change it to the ROS template. Review is stopped.';
+        }
+
+        return 'The check template does not match this site. Rancho needs an RCO template and Roseville needs a ROS template. Review is stopped.';
+    }
     const TEMPLATE_LOAD_WAIT_MS = 5000;
     const TEMPLATE_LOAD_POLL_MS = 250;
 
@@ -1124,28 +1155,34 @@
         });
 
         if (oak) {
+            const warning = oakTemplateWarning(site);
+
             return {
                 status: 'oak',
-                warning: OAK_TEMPLATE_WARNING,
-                note: OAK_TEMPLATE_WARNING,
+                warning: warning,
+                note: warning,
                 current: current
             };
         }
 
         if (blank) {
+            const warning = blankTemplateWarning(site);
+
             return {
                 status: 'blank',
-                warning: BLANK_TEMPLATE_WARNING,
-                note: BLANK_TEMPLATE_WARNING,
+                warning: warning,
+                note: warning,
                 current: current
             };
         }
 
         if (wrongSite) {
+            const warning = wrongSiteTemplateWarning(site);
+
             return {
                 status: 'wrong-site',
-                warning: WRONG_SITE_TEMPLATE_WARNING,
-                note: WRONG_SITE_TEMPLATE_WARNING,
+                warning: warning,
+                note: warning,
                 current: current
             };
         }
@@ -1243,10 +1280,6 @@
         if (!assessment || assessment.status === 'ok') return false;
 
         setReviewNote(assessment.note || assessment.warning || 'Template needed', assessment.warning || '');
-
-        try {
-            alert(assessment.warning);
-        } catch (err) {}
 
         return true;
     }
