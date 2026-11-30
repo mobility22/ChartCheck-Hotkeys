@@ -10,13 +10,13 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.58', /@version\s+3\.58\b/.test(src));
-ok('no leftover 3.57', !/\b3\.57\b/.test(src));
+ok('@version 3.59', /@version\s+3\.59\b/.test(src));
+ok('no leftover 3.58', !/\b3\.58\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('gray-out reads plan fractions from 3.48 matching', src.includes('function sbrtGrayFractionsFromPlans(') && src.includes('function readTemplateGrayFractions(') && src.includes('resolvePlanTemplateMatch('));
-ok('applyPatientSiteGray no longer uses the page-wide first fraction total', /function applyPatientSiteGray\([\s\S]*?const totalFractions = readTemplateGrayFractions\(\);/.test(src) && /function applyPatientSiteGray\([\s\S]*?readTotalFractions\(\);/.test(src) === false);
-ok('template clicks use the same plan fraction source', /function isTemplateHotkeyMuted\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
-ok('SBRT gray-out still uses the site-muted class', src.includes("row.classList.toggle('chartcheck-site-muted', mute)"));
+ok('applyPatientSiteGray no longer reads fraction totals', !/function applyPatientSiteGray\([\s\S]*?readTemplateGrayFractions\(\)/.test(src) && !/function applyPatientSiteGray\([\s\S]*?readTotalFractions\(\)/.test(src));
+ok('template fraction reader remains', /function isTemplateHotkeyMuted\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
+ok('template rows are no longer grayed', !src.includes("row.classList.toggle('chartcheck-site-muted', mute)"));
 
 const helperStart = src.indexOf('    function isValidSiteTemplate(');
 const helperEnd = src.indexOf('    function checksNeedTemplatePrompt(');

@@ -10,10 +10,10 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.58', /@version\s+3\.58\b/.test(src));
-ok('no leftover 3.57', !/\b3\.57\b/.test(src));
+ok('@version 3.59', /@version\s+3\.59\b/.test(src));
+ok('no leftover 3.58', !/\b3\.58\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
-ok('muted SBRT still uses chartcheck-site-muted on the row', src.includes("row.classList.toggle('chartcheck-site-muted', mute)"));
+ok('template rows are no longer grayed', !src.includes("row.classList.toggle('chartcheck-site-muted', mute)"));
 ok('refresh starts if load already completed', src.includes("document.readyState === 'complete'") && src.includes('startSiteGrayRefresh()'));
 ok('refresh also starts on load and DOMContentLoaded', src.includes("document.addEventListener('DOMContentLoaded', startSiteGrayRefresh)") && src.includes("window.addEventListener('load', startSiteGrayRefresh)"));
 ok('MutationObserver re-evaluates outside the panel', src.includes('new MutationObserver') && src.includes('mutationIsOutsidePanel') && src.includes('setInterval(refreshPatientSiteGray, SITE_GRAY_REFRESH_MS)') && src.includes('SITE_GRAY_REFRESH_MS = 800'));

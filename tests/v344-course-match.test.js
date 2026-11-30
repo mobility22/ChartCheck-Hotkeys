@@ -10,13 +10,13 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.58', /@version\s+3\.58\b/.test(src));
-ok('no leftover 3.57', !/\b3\.57\b/.test(src));
+ok('@version 3.59', /@version\s+3\.59\b/.test(src));
+ok('no leftover 3.58', !/\b3\.58\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('visible stop text is still only Template needed', /setReviewNote\('Template needed'/.test(src) && !src.includes("'Template needed: checks not ready, pick manually'"));
 ok('stop reason is stored on the status note title', /note\.title = value \+ ' \(' \+ detail \+ '\)'/.test(src) && /pointer-events:\s*auto;/.test(src));
 ok('course titles are matched before plan names and order', src.includes('function courseKeysMatch(') && src.includes('function findCourseLabelNearSelect(') && src.includes('function resolveReviewSite('));
-ok('SBRT gray-out uses unselected-plan fractions', /function applyPatientSiteGray\([\s\S]*?const totalFractions = readTemplateGrayFractions\(\);/.test(src));
+ok('fraction reader remains without panel gray-out', src.includes('function readTemplateGrayFractions(') && !/function applyPatientSiteGray\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
 
 const helperStart = src.indexOf('    function isValidSiteTemplate(');
 const helperEnd = src.indexOf('    function checksNeedTemplatePrompt(');
@@ -93,7 +93,7 @@ const decided = helpers.templateReviewDecision(
     courseMatch
 );
 ok('unknown center-line site is inferred as ROS from an already-selected ROS template', helpers.inferPatientSiteFromTemplates(['ROS_SBRT/SRS', 'OAK_Standard']) === 'roseville');
-ok('two-course structure auto-selects Standard only on the unselected plan', decided.action === 'auto' && decided.templateName === 'ROS_Standard' && JSON.stringify(decided.unfilledIndexes) === JSON.stringify([1]));
+ok('two-course structure stops instead of auto-selecting the unselected plan', decided.action === 'stop' && decided.templateName == null);
 
 const siteStop = helpers.templateReviewDecision('unknown', courseMatch);
 ok('if site still cannot be inferred, status is Template needed with site? reason', siteStop.action === 'stop' && siteStop.message === 'Template needed' && siteStop.reason === 'site?');

@@ -10,17 +10,15 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.58', /@version\s+3\.58\b/.test(src));
-ok('no leftover 3.57', !/\b3\.57\b/.test(src));
+ok('@version 3.59', /@version\s+3\.59\b/.test(src));
+ok('no leftover 3.58', !/\b3\.58\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
-ok('yellow site frame border unchanged', /#chartcheck-panel \.chartcheck-site-frame\s*\{[\s\S]*?border:\s*2px solid rgba\(255,\s*214,\s*0,\s*0\.7\);/.test(src));
-ok('SBRT rows are marked on the help actions', src.includes("sbrt: true") && /name: 'ROS SBRT'[\s\S]*?sbrt: true[\s\S]*?run: applyRosSbrt/.test(src) && /name: 'RCO SBRT'[\s\S]*?sbrt: true[\s\S]*?run: applyRcoSbrt/.test(src));
-ok('SBRT rows get dataset.sbrt', src.includes("row.dataset.sbrt = '1'"));
-ok('muted SBRT uses the same site-muted class', src.includes("row.classList.toggle('chartcheck-site-muted', mute)"));
-ok('applyPatientSiteGray uses isSiteTemplateMuted', /function applyPatientSiteGray\([\s\S]*?isSiteTemplateMuted\(site, totalFractions, pair, isSbrt\)/.test(src));
-ok('template button clicks ignore muted rows', /button\.addEventListener\('click'[\s\S]*?isTemplateHotkeyMuted\(action\.sitePair, !!action\.sbrt\)[\s\S]*?return;[\s\S]*?action\.run\(\)/.test(src));
+ok('yellow site frame is gone', !src.includes('chartcheck-site-frame'));
+ok('Q/W template buttons are gone', !src.includes("name: 'ROS SBRT'") && !src.includes("name: 'RCO SBRT'") && !src.includes("run: applyRosSbrt") && !src.includes("run: applyRcoSbrt"));
+ok('SBRT row dataset is gone', !src.includes("row.dataset.sbrt = '1'"));
+ok('template rows are no longer grayed', !src.includes("row.classList.toggle('chartcheck-site-muted', mute)"));
+ok('applyPatientSiteGray no longer mutes template buttons', !/function applyPatientSiteGray\([\s\S]*?isSiteTemplateMuted\(/.test(src));
 ok('keyboard template handlers are gone', !/e\.altKey/.test(src) && !/e\.shiftKey && key ===/.test(src) && !/handleHotkeys/.test(src));
-ok('muted template clicks remain the only ignore path', /button\.addEventListener\('click'[\s\S]*?isTemplateHotkeyMuted\(action\.sitePair, !!action\.sbrt\)/.test(src));
 
 const parseStart = src.indexOf('    function isDeliveredTotalFractionsLabel(');
 const parseEnd = src.indexOf('    function collectDeepText(');

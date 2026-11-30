@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.58
+// @version      3.59
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -20,9 +20,7 @@
     const CONFIG = {
         patientLoadDelay: 1000,
         patientChangeTimeout: 5000,
-        slowReviewDelay: 3000,
-        dialogPollMs: 250,
-        dialogTimeoutMs: 8000
+        slowReviewDelay: 3000
     };
 
     // Auto-approve keeps this fixed delay. Review uses the Delay switch.
@@ -81,15 +79,16 @@
     let cachedPatientsSidebar = null;
     let cachedOverviewDocs = null;
     let cachedTemplateSelects = null;
+    let templateSelectsScanned = false;
     let cachedCenterLineEl = null;
     let cachedIdleSignature = '';
     let lastAppliedSite = null;
-    let lastSiteFrameKey = '';
 
     function markPageScanDirty() {
         pageScanDirty = true;
         cachedOverviewDocs = null;
         cachedTemplateSelects = null;
+        templateSelectsScanned = false;
 
         if (cachedPatientsSidebar && cachedPatientsSidebar.isConnected === false) {
             cachedPatientsSidebar = null;
@@ -160,7 +159,6 @@
     let panel;
     let statusEl;
     let helpList;
-    let siteFrame;
     let domCopyBtn;
     let panelHidden = false;
     let trackedIdentity = '';
@@ -301,8 +299,8 @@
         GM_setValue(SITE_COUNT_KEYS.rancho, ranchoReviewCount);
     }
 
-    // Only the panel reset control clears the site counts. Starting a
-    // review, reloading, or a new day must not.
+    // The panel reset control clears the site counts. A review run
+    // also clears them when it starts on the first patient in the list.
     function resetPersistedSiteCounts() {
         rosevilleReviewCount = 0;
         ranchoReviewCount = 0;
@@ -681,13 +679,19 @@
         return visible.length ? visible : unique;
     }
 
+    // A finished scan may be empty. Reuse it until the page is dirty
+    // so a chart with no template dropdowns is not walked every 800 ms.
+    // An unfinished scan (templateSelectsScanned false) is not a hit,
+    // which is what kept a premature empty cache from v3.55.
+    function templateSelectCacheReusable() {
+        return !pageScanDirty
+            && templateSelectsScanned
+            && !!cachedTemplateSelects
+            && cachedTemplateSelects.every(isConnectedNode);
+    }
+
     function getTemplateSelects() {
-        if (
-            !pageScanDirty
-            && cachedTemplateSelects
-            && cachedTemplateSelects.length > 0
-            && cachedTemplateSelects.every(isConnectedNode)
-        ) {
+        if (templateSelectCacheReusable()) {
             return filterCheckTemplateSelects(cachedTemplateSelects);
         }
 
@@ -698,20 +702,8 @@
         });
 
         cachedTemplateSelects = found;
+        templateSelectsScanned = true;
         return filterCheckTemplateSelects(found);
-    }
-
-    function clickButtonByText(text) {
-        const btn = findButtons().find(
-            button => button.textContent.trim() === text
-        );
-
-        if (!btn || btn.disabled) {
-            return false;
-        }
-
-        btn.click();
-        return true;
     }
 
     function canApproveAndLoadNext() {
@@ -723,19 +715,197 @@
     }
 
     const OAK_TEMPLATE_WARNING = 'The check template is OAK. Change it to the RCO or ROS template for this course. Review is stopped.';
+    const BLANK_TEMPLATE_WARNING = 'The check template is not selected. Select the RCO or ROS template for this course. Review is stopped.';
+    const TEMPLATE_NOT_LOADED_WARNING = 'Template not loaded. The current course check template did not appear. Review is stopped.';
+    const TEMPLATE_UNVERIFIED_WARNING = 'Template needed / cannot verify template';
+    const TEMPLATE_LOAD_WAIT_MS = 5000;
+    const TEMPLATE_LOAD_POLL_MS = 250;
 
-    function haltReviewIfOakTemplate() {
-        pageScanDirty = true;
-        cachedTemplateSelects = null;
+    function courseGroupKey(name) {
+        return courseIdToken(name) || looseLabelKey(name);
+    }
 
-        const selects = getTemplateSelects() || [];
+    // Visible Check Template dropdowns only. Hidden and unlabeled
+    // dropdowns are older or unrelated and are not a fallback.
+    function currentCourseCandidates(described) {
+        return (described || []).filter(item => item && item.visible && item.labeled);
+    }
 
-        if (!selects.some(select => isOakTemplateDefault(selectedTemplateText(select)))) {
-            return false;
+    function fractionCourseKeyFromRows(rows) {
+        const keys = {};
+
+        (rows || []).forEach(row => {
+            if (!row) return;
+
+            const total = row.totalFractions;
+            const known = total != null && Number.isFinite(total) && total > 0;
+
+            if (!known) return;
+
+            const key = courseGroupKey(row.courseName);
+
+            if (key) keys[key] = row.courseName;
+        });
+
+        const list = Object.keys(keys);
+
+        return list.length === 1 ? keys[list[0]] : '';
+    }
+
+    function assessCurrentCourseTemplates(candidates, fractionCourseName) {
+        const list = candidates || [];
+
+        if (!list.length) {
+            return {
+                status: 'not-loaded',
+                warning: TEMPLATE_NOT_LOADED_WARNING,
+                note: TEMPLATE_NOT_LOADED_WARNING,
+                current: []
+            };
         }
 
+        const groups = {};
+        let unlabeled = 0;
+
+        list.forEach(item => {
+            const key = courseGroupKey(item.courseName);
+
+            if (!key) {
+                unlabeled++;
+                return;
+            }
+
+            if (!groups[key]) groups[key] = [];
+            groups[key].push(item);
+        });
+
+        const keys = Object.keys(groups);
+        let current = null;
+
+        if (!keys.length && unlabeled === list.length) {
+            current = list;
+        } else if (keys.length === 1 && unlabeled === 0) {
+            current = groups[keys[0]];
+        } else {
+            const fractionKey = courseGroupKey(fractionCourseName);
+
+            if (fractionKey && groups[fractionKey] && unlabeled === 0) {
+                current = groups[fractionKey];
+            }
+        }
+
+        if (!current) {
+            return {
+                status: 'unverified',
+                warning: TEMPLATE_UNVERIFIED_WARNING,
+                note: TEMPLATE_UNVERIFIED_WARNING,
+                current: []
+            };
+        }
+
+        let oak = false;
+        let blank = false;
+
+        current.forEach(item => {
+            const text = (item.text || '').trim();
+
+            if (isOakTemplateDefault(text)) {
+                oak = true;
+                return;
+            }
+
+            if (!isValidSiteTemplate(text)) blank = true;
+        });
+
+        if (oak) {
+            return {
+                status: 'oak',
+                warning: OAK_TEMPLATE_WARNING,
+                note: OAK_TEMPLATE_WARNING,
+                current: current
+            };
+        }
+
+        if (blank) {
+            return {
+                status: 'blank',
+                warning: BLANK_TEMPLATE_WARNING,
+                note: BLANK_TEMPLATE_WARNING,
+                current: current
+            };
+        }
+
+        return { status: 'ok', warning: '', note: '', current: current };
+    }
+
+    async function waitForCurrentCourseAssessment(read) {
+        const polls = Math.max(1, Math.ceil(TEMPLATE_LOAD_WAIT_MS / TEMPLATE_LOAD_POLL_MS));
+        let assessment = null;
+
+        for (let i = 0; i < polls; i++) {
+            assessment = typeof read === 'function' ? read() : null;
+
+            if (!assessment || assessment.status !== 'not-loaded') return assessment;
+            if (i === polls - 1) return assessment;
+
+            await sleep(TEMPLATE_LOAD_POLL_MS);
+        }
+
+        return assessment;
+    }
+
+    function readCurrentFractionCourseName() {
+        let rows = [];
+
         try {
-            alert(OAK_TEMPLATE_WARNING);
+            rows = findOverviewPlanRecords();
+        } catch (err) {
+            rows = [];
+        }
+
+        return fractionCourseKeyFromRows(rows);
+    }
+
+    function readCurrentCourseAssessment() {
+        pageScanDirty = true;
+        templateSelectsScanned = false;
+        cachedTemplateSelects = null;
+
+        const described = [];
+
+        overviewDocuments().forEach(doc => {
+            findSelects(doc).forEach(select => {
+                if (!select || isInHotkeyPanel(select) || selectLooksLikeDateFilter(select)) return;
+
+                const options = Array.from(select.options || []);
+
+                if (!options.some(option => optionLooksLikeCheckTemplate(option && option.text))) return;
+
+                described.push({
+                    select: select,
+                    text: selectedTemplateText(select),
+                    courseName: findCourseLabelNearSelect(select),
+                    visible: isLikelyVisibleSelect(select),
+                    labeled: hasPrecedingCheckTemplateLabel(select)
+                });
+            });
+        });
+
+        return assessCurrentCourseTemplates(
+            currentCourseCandidates(described),
+            readCurrentFractionCourseName()
+        );
+    }
+
+    async function haltReviewIfOakTemplate() {
+        const assessment = await waitForCurrentCourseAssessment(readCurrentCourseAssessment);
+
+        if (!assessment || assessment.status === 'ok') return false;
+
+        setReviewNote(assessment.note || assessment.warning || 'Template needed', assessment.warning || '');
+
+        try {
+            alert(assessment.warning);
         } catch (err) {}
 
         return true;
@@ -1649,12 +1819,11 @@
     // 5 or fewer, so that case is left for a manual pick.
     function templateReviewDecision(site, planStates) {
         const states = Array.isArray(planStates) ? planStates : [];
-        const autoIndexes = [];
         let pending = false;
         let shouldStop = false;
         let reason = '';
 
-        states.forEach((state, index) => {
+        states.forEach(state => {
             if (!state || state.filled) return;
 
             pending = true;
@@ -1688,7 +1857,10 @@
                 return;
             }
 
-            autoIndexes.push(index);
+            // No automatic template selection. A long course still stops
+            // so the operator picks RCO or ROS.
+            shouldStop = true;
+            if (!reason) reason = 'manual';
         });
 
         if (!pending) {
@@ -1705,18 +1877,10 @@
             };
         }
 
-        if (shouldStop) {
-            return {
-                action: 'stop',
-                message: 'Template needed',
-                reason
-            };
-        }
-
         return {
-            action: 'auto',
-            templateName: site === 'roseville' ? 'ROS_Standard' : 'RCO_Standard',
-            unfilledIndexes: autoIndexes
+            action: 'stop',
+            message: 'Template needed',
+            reason: reason || 'manual'
         };
     }
 
@@ -1724,32 +1888,6 @@
         return !!findElementByText(
             'Select check templates on the right to calculate checks.'
         );
-    }
-
-    function hasCheckResults() {
-        let found = false;
-
-        walkDom(document, el => {
-            if (!found && el.getAttribute && el.getAttribute('pass-state')) {
-                found = true;
-            }
-        });
-
-        return found;
-    }
-
-    function isLoadNextEnabled() {
-        const button = findButtons().find(
-            b => b.textContent.trim() === 'Load Next Patient'
-        );
-
-        return !!(button && !button.disabled);
-    }
-
-    function areChecksReady() {
-        if (checksNeedTemplatePrompt()) return false;
-
-        return hasCheckResults() || isLoadNextEnabled();
     }
 
     function countInnermostFractionsLabels(root) {
@@ -3000,13 +3138,18 @@
     }
 
     async function ensureReviewTemplates() {
-        const selects = getTemplateSelects();
+        const assessment = readCurrentCourseAssessment();
+        const selects = (assessment && assessment.current ? assessment.current : [])
+            .map(item => item.select)
+            .filter(Boolean);
         const scan = scanTemplateMatchPage(selects);
 
         if (selects.length === 0 && checksNeedTemplatePrompt()) {
             setReviewNote('Template needed', formatReviewReason('prompt?', scan.counts));
             return 'stop';
         }
+
+        if (!selects.length) return 'stop';
 
         const plans = selects.map(select => describeTemplateSelect(select, scan));
         const overviews = mergeOverviewPlanRows(scan.overviews, findOverviewPlanRecords());
@@ -3033,13 +3176,10 @@
 
         if (decision.action === 'ok') return 'ok';
 
-        if (decision.action === 'stop') {
-            setReviewNote(decision.message, formatReviewReason(decision.reason, counts));
-            return 'stop';
-        }
-
-        // Do not select a template. An OAK course stops in
-        // haltReviewIfOakTemplate so the operator picks RCO or ROS.
+        setReviewNote(
+            decision.message || 'Template needed',
+            formatReviewReason(decision.reason, counts)
+        );
         return 'stop';
     }
 
@@ -3191,6 +3331,36 @@
         });
 
         return currentRow;
+    }
+
+    // The patient list has no stored index. The current row is the li
+    // marked current, and the top of the list is the first li sibling.
+    function isFirstListRow(currentRow) {
+        if (!currentRow || !currentRow.parentElement) return false;
+
+        const children = currentRow.parentElement.children || [];
+        let first = null;
+
+        for (let i = 0; i < children.length; i++) {
+            const el = children[i];
+
+            if (el && el.tagName && el.tagName.toLowerCase() === 'li') {
+                first = el;
+                break;
+            }
+        }
+
+        return !!first && first === currentRow;
+    }
+
+    function isCurrentPatientFirstInList() {
+        return isFirstListRow(findCurrentPatientRow());
+    }
+
+    function maybeResetCountsAtListTop() {
+        if (!isCurrentPatientFirstInList()) return;
+
+        resetPersistedSiteCounts();
     }
 
     // Comparison key only. The parenthetical here is not the copied MRN.
@@ -4720,6 +4890,8 @@
                 return;
             }
 
+            maybeResetCountsAtListTop();
+
             while (autoReviewActive) {
                 const delayNow = currentReviewDelayMs();
 
@@ -4728,10 +4900,11 @@
                     if (!autoReviewActive) break;
                 }
 
+                if (await haltReviewIfOakTemplate()) break;
+
                 const templateReady = await ensureReviewTemplates();
 
                 if (!autoReviewActive) break;
-                if (haltReviewIfOakTemplate()) break;
                 if (templateReady !== 'ok') break;
 
                 const continueOnFail = currentNonstop();
@@ -4819,11 +4992,15 @@
                 return;
             }
 
+            maybeResetCountsAtListTop();
+
             while (autoReviewActive) {
                 if (delay > 0) {
                     await sleep(delay);
                     if (!autoReviewActive) break;
                 }
+
+                if (await haltReviewIfOakTemplate()) break;
 
                 const fail = findFailLinks()[0];
 
@@ -4885,13 +5062,17 @@
     }
 
     function approveOnce() {
-        const button = findButtons().find(
-            b => b.textContent.trim() === 'Approve and Load Next'
-        );
+        runLocked(async () => {
+            if (await haltReviewIfOakTemplate()) return;
 
-        if (button && !button.disabled) {
-            button.click();
-        }
+            const button = findButtons().find(
+                b => b.textContent.trim() === 'Approve and Load Next'
+            );
+
+            if (button && !button.disabled) {
+                button.click();
+            }
+        });
     }
 
     function openFirstFail() {
@@ -4901,14 +5082,6 @@
     function clickFirstFailedUnchecked() {
         findFailedUncheckedBoxes()[0]?.click();
     }
-
-    function applyRosStandard() {}
-
-    function applyRosSbrt() {}
-
-    function applyRcoStandard() {}
-
-    function applyRcoSbrt() {}
 
     function startReview() {
         runLocked(() =>
@@ -4948,10 +5121,9 @@
 
     // Keyword labels only. Full behavior:
     // S load the next patient, A approve once,
-    // D open the first FAIL link, F click the first failed unchecked box,
-    // Q, W, ⇧Q, and ⇧W do not change the template dropdown.
-    // The operator selects RCO or ROS. Review stops when the course
-    // template is still OAK.
+    // D open the first FAIL link, F click the first failed unchecked box.
+    // The operator selects RCO or ROS. Review stops when the current
+    // course template is OAK, blank, or not loaded.
     // R starts Review. Nonstop ON continues past FAIL; OFF stops and
     //   clicks the FAIL link, skipping a FAIL already on the starting
     //   chart. Delay chooses 0 ms or 3000 ms for that wait only.
@@ -4978,32 +5150,6 @@
             name: 'Fix',
             button: 'F',
             run: clickFirstFailedUnchecked
-        },
-        {
-            name: 'ROS Standard',
-            button: 'Q',
-            sitePair: 'ros',
-            run: applyRosStandard
-        },
-        {
-            name: 'ROS SBRT',
-            button: 'W',
-            sitePair: 'ros',
-            sbrt: true,
-            run: applyRosSbrt
-        },
-        {
-            name: 'RCO Standard',
-            button: '⇧Q',
-            sitePair: 'rco',
-            run: applyRcoStandard
-        },
-        {
-            name: 'RCO SBRT',
-            button: '⇧W',
-            sitePair: 'rco',
-            sbrt: true,
-            run: applyRcoSbrt
         },
         {
             name: 'Review',
@@ -5042,8 +5188,6 @@
     // Next | Approve
     // Auto-approve | Review
     // Nonstop | Delay
-    // ROS Standard | ROS SBRT
-    // RCO Standard | RCO SBRT
     // Fail link | Fail box
     // Stop
     function orderedHelpActions() {
@@ -5054,10 +5198,6 @@
             'R',
             'NONSTOP',
             'DELAY',
-            'Q',
-            'W',
-            '⇧Q',
-            '⇧W',
             'D',
             'F',
             'X'
@@ -5738,32 +5878,6 @@
                 background: #04140c;
             }
 
-            #chartcheck-panel .chartcheck-help-row.chartcheck-site-muted .chartcheck-help-name {
-                color: #8d8d8d;
-            }
-
-            #chartcheck-panel .chartcheck-help-row.chartcheck-site-muted .chartcheck-help-btn {
-                color: #9a9a9a;
-                background: #2a2a2a;
-                border-color: #6a6a6a;
-                opacity: 0.85;
-            }
-
-            #chartcheck-panel .chartcheck-help-row.chartcheck-site-muted .chartcheck-help-btn:hover,
-            #chartcheck-panel .chartcheck-help-row.chartcheck-site-muted .chartcheck-help-btn:focus {
-                color: #9a9a9a;
-                background: #2a2a2a;
-            }
-
-            /* 2px yellow box around the ROS/RCO 2x2, sized from the cells. */
-            #chartcheck-panel .chartcheck-site-frame {
-                position: absolute;
-                box-sizing: border-box;
-                pointer-events: none;
-                border: 2px solid rgba(255, 214, 0, 0.7);
-                border-radius: 3px;
-                z-index: 10;
-            }
         `;
 
         (document.head || document.documentElement).appendChild(style);
@@ -5837,77 +5951,6 @@
     // Union of the four ROS/RCO cell rects, in the wrap's coordinate space.
     // Left and right are inset so the 2px vertical borders sit inside the
     // panel content box and are not clipped by the panel edge.
-    function siteFrameBox(wrapRect, cellRects, panelContentRect, inset = 4) {
-        if (!cellRects || cellRects.length === 0) return null;
-
-        let left = Infinity;
-        let top = Infinity;
-        let right = -Infinity;
-        let bottom = -Infinity;
-
-        for (const rect of cellRects) {
-            left = Math.min(left, rect.left);
-            top = Math.min(top, rect.top);
-            right = Math.max(right, rect.right);
-            bottom = Math.max(bottom, rect.bottom);
-        }
-
-        if (panelContentRect) {
-            left = Math.max(left, panelContentRect.left);
-            right = Math.min(right, panelContentRect.right);
-        }
-
-        left += inset;
-        right -= inset;
-
-        const width = right - left;
-        const height = bottom - top;
-
-        if (!(width > 0) || !(height > 0)) return null;
-
-        return {
-            left: left - wrapRect.left,
-            top: top - wrapRect.top,
-            width: width,
-            height: height
-        };
-    }
-
-    function updateSiteFrame() {
-        if (!siteFrame || !helpList || !panel || panelHidden) return;
-
-        const wrap = siteFrame.parentElement;
-
-        if (!wrap) return;
-
-        const panelRect = panel.getBoundingClientRect();
-        const panelContentRect = {
-            left: panelRect.left + panel.clientLeft,
-            right: panelRect.left + panel.clientLeft + panel.clientWidth,
-            top: panelRect.top + panel.clientTop,
-            bottom: panelRect.top + panel.clientTop + panel.clientHeight
-        };
-
-        const cells = helpList.querySelectorAll('.chartcheck-site-template');
-        const box = siteFrameBox(
-            wrap.getBoundingClientRect(),
-            Array.from(cells, cell => cell.getBoundingClientRect()),
-            panelContentRect
-        );
-
-        if (!box) return;
-
-        const key = box.left + ',' + box.top + ',' + box.width + ',' + box.height;
-
-        if (key === lastSiteFrameKey) return;
-
-        lastSiteFrameKey = key;
-        siteFrame.style.left = box.left + 'px';
-        siteFrame.style.top = box.top + 'px';
-        siteFrame.style.width = box.width + 'px';
-        siteFrame.style.height = box.height + 'px';
-    }
-
     function createOverlay() {
         if (panel || !document.body) return;
 
@@ -5958,15 +6001,6 @@
             const row = document.createElement('div');
             row.className = 'chartcheck-help-row';
 
-            if (action.sitePair) {
-                row.dataset.sitePair = action.sitePair;
-                row.classList.add('chartcheck-site-template');
-            }
-
-            if (action.sbrt) {
-                row.dataset.sbrt = '1';
-            }
-
             const name = document.createElement('div');
             name.className = 'chartcheck-help-name';
             name.textContent = action.name;
@@ -6010,14 +6044,6 @@
             button.addEventListener('click', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-
-                if (
-                    action.sitePair
-                    && isTemplateHotkeyMuted(action.sitePair, !!action.sbrt)
-                ) {
-                    return;
-                }
-
                 action.run();
             });
 
@@ -6026,11 +6052,7 @@
             list.appendChild(row);
         });
 
-        siteFrame = document.createElement('div');
-        siteFrame.className = 'chartcheck-site-frame';
-        siteFrame.setAttribute('aria-hidden', 'true');
         wrap.appendChild(list);
-        wrap.appendChild(siteFrame);
 
         const status = document.createElement('div');
         status.className = 'chartcheck-status';
@@ -6063,12 +6085,9 @@
             if (panelHidden) dockMinimizedPanel();
             if (typeof syncDomCopyButtonPosition === 'function') syncDomCopyButtonPosition();
         });
-        window.addEventListener('resize', updateSiteFrame);
-        list.addEventListener('scroll', updateSiteFrame);
         updateOverlay();
         refreshReviewSwitchLabels();
         refreshPatientSiteGray();
-        requestAnimationFrame(updateSiteFrame);
     }
 
     function ensureOverlay() {
@@ -6080,17 +6099,6 @@
     function applyPatientSiteGray(site) {
         lastAppliedSite = site;
         if (panel) panel.dataset.patientSite = site;
-        if (!helpList) return;
-
-        const totalFractions = readTemplateGrayFractions();
-
-        helpList.querySelectorAll('.chartcheck-help-row').forEach(row => {
-            const pair = row.dataset.sitePair || '';
-            const isSbrt = row.dataset.sbrt === '1';
-            const mute = isSiteTemplateMuted(site, totalFractions, pair, isSbrt);
-
-            row.classList.toggle('chartcheck-site-muted', mute);
-        });
     }
 
     let applyingSiteGray = false;
@@ -6148,7 +6156,6 @@
             }
 
             maybeAutoCopyPatientMrn();
-            updateSiteFrame();
             pageScanDirty = false;
         } finally {
             applyingSiteGray = false;
@@ -6219,7 +6226,6 @@
         }
 
         refreshPatientSiteGray();
-        requestAnimationFrame(updateSiteFrame);
         requestAnimationFrame(() => {
             if (typeof syncDomCopyButtonPosition === 'function') syncDomCopyButtonPosition();
         });

@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.58', /@version\s+3\.58\b/.test(src));
-ok('no leftover 3.57', !/\b3\.57\b/.test(src));
+ok('@version 3.59', /@version\s+3\.59\b/.test(src));
+ok('no leftover 3.58', !/\b3\.58\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
 const buttonOrder = src.slice(
@@ -20,8 +20,8 @@ const buttonOrder = src.slice(
 );
 ok('Hide is not in the button grid', !buttonOrder.includes("'L'") && !src.includes("name: 'Hide'") && !src.includes("button: 'L'"));
 ok('Stop is the last grid button, alone on the last row', /'D',\s*'F',\s*'X'/.test(buttonOrder) && !/'X',\s*'L'/.test(buttonOrder) && !/'L',\s*'X'/.test(buttonOrder));
-ok('final grid is Next, Approve, Auto-approve, Review, Nonstop, Delay, templates, Fail, Stop',
-    /'S',\s*'A',\s*'⌃⇧R',\s*'R',\s*'NONSTOP',\s*'DELAY',\s*'Q',\s*'W',\s*'⇧Q',\s*'⇧W',\s*'D',\s*'F',\s*'X'/.test(buttonOrder));
+ok('final grid is Next, Approve, Auto-approve, Review, Nonstop, Delay, Fail, Stop',
+    /'S',\s*'A',\s*'⌃⇧R',\s*'R',\s*'NONSTOP',\s*'DELAY',\s*'D',\s*'F',\s*'X'/.test(buttonOrder));
 ok('LDH still minimizes the panel', src.includes("ldh.className = 'chartcheck-ldh'") && /ldh\.addEventListener\('click'[\s\S]*?togglePanelVisibility\(\);/.test(src));
 ok('togglePanelVisibility is unchanged', src.includes('function togglePanelVisibility(') && /if \(panelHidden\) showPanel\(\);\s*else hidePanel\(\);/.test(src));
 ok('clicking the minimized title bar still restores the panel', /title\.addEventListener\('click'[\s\S]*?if \(!panelHidden\) return;[\s\S]*?showPanel\(\);/.test(src));

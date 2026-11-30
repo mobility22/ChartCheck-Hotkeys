@@ -10,13 +10,13 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.58', /@version\s+3\.58\b/.test(src));
-ok('no leftover 3.57', !/\b3\.57\b/.test(src));
+ok('@version 3.59', /@version\s+3\.59\b/.test(src));
+ok('no leftover 3.58', !/\b3\.58\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('document-order scan is used to pair selects with preceding labels', src.includes('function scanTemplateMatchPage(') && src.includes('function nearestPrecedingLabel(') && src.includes('function walkElementsInOrder('));
 ok('equal select and block counts map by document-order index', src.includes('list.length === rows.length') && src.includes('scan.overviews'));
 ok('tooltip reason can include non-PHI counts', src.includes('function formatReviewReason(') && src.includes(" + ' sel=' + countValue('sel')") && src.includes(" + ' unsel=' + countValue('unsel')"));
-ok('SBRT gray-out uses unselected-plan fractions', /function applyPatientSiteGray\([\s\S]*?const totalFractions = readTemplateGrayFractions\(\);/.test(src));
+ok('fraction reader remains without panel gray-out', src.includes('function readTemplateGrayFractions(') && !/function applyPatientSiteGray\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
 
 const helperStart = src.indexOf('    function isValidSiteTemplate(');
 const helperEnd = src.indexOf('    function checksNeedTemplatePrompt(');
@@ -69,7 +69,7 @@ const auto = helpers.templateReviewDecision(
     helpers.resolveReviewSite('unknown', [{ text: 'ROS_SBRT/SRS' }, { text: 'OAK_Standard' }]),
     indexFallback
 );
-ok('the index-mapped unselected plan auto-selects Standard', auto.action === 'auto' && auto.templateName === 'ROS_Standard' && JSON.stringify(auto.unfilledIndexes) === JSON.stringify([1]));
+ok('the index-mapped unselected plan stops instead of auto-selecting', auto.action === 'stop' && auto.templateName == null);
 
 const oneBlock = helpers.resolvePlanTemplateContexts(
     [filled('C1- Alpha', 'PlanA'), unselected('C2- Beta', 'PlanB')],

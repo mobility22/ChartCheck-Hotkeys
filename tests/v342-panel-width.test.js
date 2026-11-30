@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.58', /@version\s+3\.58\b/.test(src));
-ok('no leftover 3.57', !/\b3\.57\b/.test(src));
+ok('@version 3.59', /@version\s+3\.59\b/.test(src));
+ok('no leftover 3.58', !/\b3\.58\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
 ok('panel still sizes to its controls with max-content', /#chartcheck-panel \{\s*[\s\S]*?width:\s*max-content;/.test(src));
@@ -41,7 +41,7 @@ function plan(fx, filled) {
 ok('fx 5 status is Template needed', templateReviewDecision('roseville', [plan(5)]).message === 'Template needed');
 ok('unknown fx status is Template needed', templateReviewDecision('roseville', [plan(null)]).message === 'Template needed');
 ok('unknown site status is Template needed', templateReviewDecision('unknown', [plan(30)]).message === 'Template needed');
-ok('fx 30 auto path is unchanged', templateReviewDecision('roseville', [plan(30)]).action === 'auto' && templateReviewDecision('roseville', [plan(30)]).templateName === 'ROS_Standard');
+ok('fx 30 stops for a manual template', templateReviewDecision('roseville', [plan(30)]).action === 'stop' && templateReviewDecision('roseville', [plan(30)]).templateName == null);
 
 if (failed) {
     process.exitCode = 1;
