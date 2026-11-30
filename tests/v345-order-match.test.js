@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.63', /@version\s+3\.63\b/.test(src));
-ok('no leftover 3.62', !/\b3\.62\b/.test(src));
+ok('@version 3.64', /@version\s+3\.64\b/.test(src));
+ok('no leftover 3.63', !/\b3\.63\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('document-order scan is used to pair selects with preceding labels', src.includes('function scanTemplateMatchPage(') && src.includes('function nearestPrecedingLabel(') && src.includes('function walkElementsInOrder('));
 ok('equal select and block counts map by document-order index', src.includes('list.length === rows.length') && src.includes('scan.overviews'));

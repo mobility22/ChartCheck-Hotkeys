@@ -23,13 +23,13 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-const OAK = 'The check template is OAK. Change it to the RCO or ROS template for this course. Review is stopped.';
-const BLANK = 'The check template is not selected. Select the RCO or ROS template for this course. Review is stopped.';
+const OAK = 'The check template is OAK. Change it to the RCO template for this course. Review is stopped.';
+const BLANK = 'The check template is not selected. Select the RCO template for this course. Review is stopped.';
 const UNVERIFIED = 'Template needed / cannot verify template';
-const WRONG = 'The check template does not match this site. Rancho needs an RCO template and Roseville needs a ROS template. Review is stopped.';
+const WRONG = 'The check template does not match this site. Change it to the RCO template. Review is stopped.';
 
-ok('@version 3.63', /@version\s+3\.63\b/.test(src));
-ok('no leftover 3.62', !/\b3\.62\b/.test(src));
+ok('@version 3.64', /@version\s+3\.64\b/.test(src));
+ok('no leftover 3.63', !/\b3\.63\b/.test(src));
 ok('the template guard reads the page on every check', /async function haltReviewIfOakTemplate\(\) \{\s*const assessment = await waitForCurrentCourseAssessment\(readCurrentCourseAssessment\)/.test(src));
 ok('review, auto-approve, and approve once all use the template guard', /async function reviewUntilFail[\s\S]*await haltReviewIfOakTemplate\(\)/.test(src) && /async function reviewApproveUntilFail[\s\S]*await haltReviewIfOakTemplate\(\)/.test(src) && /function approveOnce\(\) \{[\s\S]*await haltReviewIfOakTemplate\(\)/.test(src));
 
@@ -51,6 +51,9 @@ const helpers = new Function(
     + fn('preferredTemplatePool')
     + fn('courseSerial')
     + fn('newestCourseGroup')
+    + fn('oakTemplateWarning')
+    + fn('blankTemplateWarning')
+    + fn('wrongSiteTemplateWarning')
     + fn('assessCurrentCourseTemplates')
     + fn('chooseCurrentCourseTemplates')
     + '\nreturn { assessCurrentCourseTemplates, chooseCurrentCourseTemplates, courseSerial };'
