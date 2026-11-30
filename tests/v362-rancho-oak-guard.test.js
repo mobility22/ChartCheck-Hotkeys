@@ -26,8 +26,8 @@ function fn(name) {
 const OAK = 'The check template is OAK. Change it to the RCO or ROS template for this course. Review is stopped.';
 const WRONG = 'The check template does not match this site. Rancho needs an RCO template and Roseville needs a ROS template. Review is stopped.';
 
-ok('@version 3.62', /@version\s+3\.62\b/.test(src));
-ok('no leftover 3.61', !/\b3\.61\b/.test(src));
+ok('@version 3.63', /@version\s+3\.63\b/.test(src));
+ok('no leftover 3.62', !/\b3\.62\b/.test(src));
 ok('wrong-site warning is present', src.includes(WRONG));
 ok('OAK detection is not limited to the OAK_ prefix', !/function isOakTemplateDefault\([\s\S]*?return \/\^OAK_\/i\.test/.test(src));
 
@@ -48,7 +48,8 @@ const helpers = new Function(
     + fn('courseGroupKey')
     + fn('currentCourseCandidates')
     + fn('preferredTemplatePool')
-    + fn('earliestCourseGroup')
+    + fn('courseSerial')
+    + fn('newestCourseGroup')
     + fn('fractionCourseKeyFromRows')
     + fn('assessCurrentCourseTemplates')
     + fn('templateIntent')

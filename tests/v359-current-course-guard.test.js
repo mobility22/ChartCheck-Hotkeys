@@ -28,8 +28,8 @@ const BLANK = 'The check template is not selected. Select the RCO or ROS templat
 const NOT_LOADED = 'Template not loaded. The current course check template did not appear. Review is stopped.';
 const UNVERIFIED = 'Template needed / cannot verify template';
 
-ok('@version 3.62', /@version\s+3\.62\b/.test(src));
-ok('no leftover 3.61', !/\b3\.61\b/.test(src));
+ok('@version 3.63', /@version\s+3\.63\b/.test(src));
+ok('no leftover 3.62', !/\b3\.62\b/.test(src));
 ok('OAK warning is unchanged', src.includes(OAK));
 ok('blank template warning is present', src.includes(BLANK));
 ok('not-loaded warning is present', src.includes(NOT_LOADED));
@@ -58,7 +58,8 @@ const helpers = new Function(
     + fn('templateFamily')
     + fn('courseGroupKey')
     + fn('currentCourseCandidates')
-    + fn('earliestCourseGroup')
+    + fn('courseSerial')
+    + fn('newestCourseGroup')
     + fn('fractionCourseKeyFromRows')
     + fn('assessCurrentCourseTemplates')
     + fn('isFirstListRow')
@@ -108,11 +109,17 @@ ok('RCO templates proceed', rco.status === 'ok');
 const notLoaded = helpers.assessCurrentCourseTemplates([], '');
 ok('missing dropdowns are not-loaded instead of a pass', notLoaded.status === 'not-loaded' && notLoaded.warning === NOT_LOADED);
 
-const unverified = helpers.assessCurrentCourseTemplates([
+const numbered = helpers.assessCurrentCourseTemplates([
     row('OAK_Standard', 'C1- Alpha'),
     row('ROS_Standard', 'C2-Beta')
 ], '');
-ok('two courses without a fraction tie stop instead of guessing', unverified.status === 'unverified' && unverified.warning === UNVERIFIED);
+ok('the higher course number is current when there is no fraction name', numbered.status === 'ok' && numbered.current.length === 1 && numbered.current[0].text === 'ROS_Standard');
+
+const unverified = helpers.assessCurrentCourseTemplates([
+    row('OAK_Standard', 'Alpha plan'),
+    row('ROS_Standard', 'Beta plan')
+], '');
+ok('two courses without course numbers stop instead of guessing', unverified.status === 'unverified' && unverified.warning === UNVERIFIED);
 
 const hidden = helpers.currentCourseCandidates([
     row('OAK_Standard', 'C1- Alpha', { visible: false, labeled: true }),

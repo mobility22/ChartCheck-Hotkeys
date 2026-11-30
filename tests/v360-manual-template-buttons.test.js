@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.62', /@version\s+3\.62\b/.test(src));
-ok('no leftover 3.61', !/\b3\.61\b/.test(src));
+ok('@version 3.63', /@version\s+3\.63\b/.test(src));
+ok('no leftover 3.62', !/\b3\.62\b/.test(src));
 ok('Q selects ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('W selects ROS_SBRT/SRS', /function applyRosSbrt\(\) \{\s*applyClickedTemplate\('ROS_SBRT\/SRS'\);/.test(src));
 ok('Shift+Q selects RCO_Standard', /function applyRcoStandard\(\) \{\s*applyClickedTemplate\('RCO_Standard'\);/.test(src));
@@ -52,7 +52,8 @@ const helpers = new Function(
     + fn('courseGroupKey')
     + fn('currentCourseCandidates')
     + fn('preferredTemplatePool')
-    + fn('earliestCourseGroup')
+    + fn('courseSerial')
+    + fn('newestCourseGroup')
     + fn('fractionCourseKeyFromRows')
     + fn('assessCurrentCourseTemplates')
     + fn('chooseCurrentCourseTemplates')
@@ -94,16 +95,16 @@ const several = helpers.chooseCurrentCourseTemplates([
 ok('fraction match keeps the current ROS course and ignores older OAK', several.status === 'ok' && several.current.length === 1 && several.current[0].text === 'ROS_Standard');
 
 const top = helpers.chooseCurrentCourseTemplates([
-    item('ROS_Standard', { courseName: 'C2-Beta', order: 0 }),
-    item('OAK_Standard', { courseName: 'C1- Alpha', order: 5 })
+    item('RCO_Standard', { courseName: 'C1- Alpha', order: 0 }),
+    item('ROS_Standard', { courseName: 'C2-Beta', order: 5 })
 ], '');
-ok('without a fraction tie the earliest course is current', top.status === 'ok' && top.current.length === 1 && top.current[0].courseName === 'C2-Beta');
+ok('the newer course is current even when the older course is first', top.status === 'ok' && top.current.length === 1 && top.current[0].courseName === 'C2-Beta');
 
 const ambiguous = helpers.chooseCurrentCourseTemplates([
     item('ROS_Standard', { courseName: 'C1- Alpha' }),
     item('RCO_Standard', { courseName: 'C2-Beta' })
 ], 'C9- Missing');
-ok('a fraction course that matches neither dropdown is not guessed', ambiguous.status === 'unverified');
+ok('a fraction name that matches neither course still uses the newer course', ambiguous.status === 'ok' && ambiguous.current.length === 1 && ambiguous.current[0].text === 'RCO_Standard');
 
 const missing = helpers.chooseCurrentCourseTemplates([], '');
 ok('a genuinely missing dropdown is not loaded', missing.status === 'not-loaded');

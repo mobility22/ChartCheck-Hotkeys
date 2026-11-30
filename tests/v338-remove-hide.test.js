@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.62', /@version\s+3\.62\b/.test(src));
-ok('no leftover 3.61', !/\b3\.61\b/.test(src));
+ok('@version 3.63', /@version\s+3\.63\b/.test(src));
+ok('no leftover 3.62', !/\b3\.62\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
 const buttonOrder = src.slice(
