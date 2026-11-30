@@ -10,18 +10,17 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.57', /@version\s+3\.57\b/.test(src));
-ok('no leftover 3.56', !/\b3\.56\b/.test(src));
+ok('@version 3.58', /@version\s+3\.58\b/.test(src));
+ok('no leftover 3.57', !/\b3\.57\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
 ok('v3.34 debug status names stay gone', !src.includes('chartcheck-template-status') && !src.includes('templateStatus') && !src.includes('updateTemplateStatusLine') && !src.includes('formatTemplateStatus') && !src.includes('siteStatusCode'));
 ok('Review uses a separate review note, not the removed debug line', src.includes("reviewNote.className = 'chartcheck-review-note'") && src.includes('function setReviewNote('));
 ok('ambiguous stop uses the stated panel message', src.includes("'Template needed'"));
 ok('unknown site or fx has a stop message', src.includes("'Template needed'"));
-ok('Review loop waits for an auto-selected template before FAIL checks', /while \(autoReviewActive\) \{[\s\S]*ensureReviewTemplates\(\)[\s\S]*findFailLinks\(\)/.test(src));
-ok('setTemplate still applies every matching dropdown for the buttons', /function setTemplate\([\s\S]*?getTemplateSelects\(\)[\s\S]*?selects\.forEach\(select =>/.test(src));
-ok('auto Review path only assigns unfilled dropdowns', src.includes('function assignTemplateToSelects(') && src.includes('decision.unfilledIndexes'));
-ok('auto Review waits for checks after Apply', src.includes('function applyTemplateAndWait(') && src.includes('waitForChecksReady') && src.includes('Apply Check Templates Update'));
+ok('Review loop checks the template before FAIL checks', /while \(autoReviewActive\) \{[\s\S]*ensureReviewTemplates\(\)[\s\S]*haltReviewIfOakTemplate\(\)[\s\S]*findFailLinks\(\)/.test(src));
+ok('no automatic template dropdown writer remains', !src.includes('function setTemplate(') && !src.includes('function assignTemplateToSelects(') && !src.includes('function applyTemplateAndWait(') && !src.includes('function applyTemplateOption('));
+ok('review does not assign a template to unfilled dropdowns', !src.includes('decision.unfilledIndexes') && !src.includes('Apply Check Templates Update'));
 
 const start = src.indexOf('    function templateReviewDecision(');
 const end = src.indexOf('    function checksNeedTemplatePrompt(');
