@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.61
+// @version      3.62
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -563,7 +563,9 @@
     ];
 
     function optionLooksLikeCheckTemplate(text) {
-        return /^(ROS_|RCO_|OAK_)/i.test(normalizeText(text));
+        const value = normalizeText(text);
+
+        return /^(ROS|RCO|OAK)([_\-\s]|$)/i.test(value);
     }
 
     function selectLooksLikeDateFilter(select) {
@@ -941,6 +943,7 @@
     const BLANK_TEMPLATE_WARNING = 'The check template is not selected. Select the RCO or ROS template for this course. Review is stopped.';
     const TEMPLATE_NOT_LOADED_WARNING = 'Template not loaded. The current course check template did not appear. Review is stopped.';
     const TEMPLATE_UNVERIFIED_WARNING = 'Template needed / cannot verify template';
+    const WRONG_SITE_TEMPLATE_WARNING = 'The check template does not match this site. Rancho needs an RCO template and Roseville needs a ROS template. Review is stopped.';
     const TEMPLATE_LOAD_WAIT_MS = 5000;
     const TEMPLATE_LOAD_POLL_MS = 250;
 
@@ -1025,7 +1028,7 @@
         return list.length === 1 ? keys[list[0]] : '';
     }
 
-    function assessCurrentCourseTemplates(candidates, fractionCourseName) {
+    function assessCurrentCourseTemplates(candidates, fractionCourseName, site) {
         const list = candidates || [];
 
         if (!list.length) {
@@ -1080,16 +1083,23 @@
 
         let oak = false;
         let blank = false;
+        let wrongSite = false;
+        const required = site === 'rancho' ? 'RCO' : site === 'roseville' ? 'ROS' : '';
 
         current.forEach(item => {
-            const text = (item.text || '').trim();
+            const family = templateFamily(item && item.text);
 
-            if (isOakTemplateDefault(text)) {
+            if (family === 'OAK') {
                 oak = true;
                 return;
             }
 
-            if (!isValidSiteTemplate(text)) blank = true;
+            if (family !== 'ROS' && family !== 'RCO') {
+                blank = true;
+                return;
+            }
+
+            if (required && family !== required) wrongSite = true;
         });
 
         if (oak) {
@@ -1106,6 +1116,15 @@
                 status: 'blank',
                 warning: BLANK_TEMPLATE_WARNING,
                 note: BLANK_TEMPLATE_WARNING,
+                current: current
+            };
+        }
+
+        if (wrongSite) {
+            return {
+                status: 'wrong-site',
+                warning: WRONG_SITE_TEMPLATE_WARNING,
+                note: WRONG_SITE_TEMPLATE_WARNING,
                 current: current
             };
         }
@@ -1167,16 +1186,26 @@
             });
         });
 
+        let site = '';
+
+        try {
+            site = detectPatientSite();
+        } catch (err) {
+            site = '';
+        }
+
         return chooseCurrentCourseTemplates(
             described,
-            readCurrentFractionCourseName()
+            readCurrentFractionCourseName(),
+            site
         );
     }
 
-    function chooseCurrentCourseTemplates(described, fractionCourseName) {
+    function chooseCurrentCourseTemplates(described, fractionCourseName, site) {
         return assessCurrentCourseTemplates(
             preferredTemplatePool(described),
-            fractionCourseName
+            fractionCourseName,
+            site
         );
     }
 
@@ -1213,7 +1242,25 @@
     }
 
     function isOakTemplateDefault(text) {
-        return /^OAK_/i.test((text || '').trim());
+        const value = String(text || '')
+            .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\ufeff]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        if (!value) return false;
+        if (/^\s*oak\b/i.test(value)) return true;
+
+        return /(^|[^a-z])oak([^a-z]|$)/i.test(value);
+    }
+
+    function templateFamily(text) {
+        const value = String(text || '').trim();
+
+        if (!value || isOakTemplateDefault(value)) return isOakTemplateDefault(value) ? 'OAK' : '';
+        if (/^ROS([_\-\s]|$)/i.test(value)) return 'ROS';
+        if (/^RCO([_\-\s]|$)/i.test(value)) return 'RCO';
+
+        return '';
     }
 
     function isRedTemplateColor(color) {

@@ -28,8 +28,8 @@ const BLANK = 'The check template is not selected. Select the RCO or ROS templat
 const NOT_LOADED = 'Template not loaded. The current course check template did not appear. Review is stopped.';
 const UNVERIFIED = 'Template needed / cannot verify template';
 
-ok('@version 3.61', /@version\s+3\.61\b/.test(src));
-ok('no leftover 3.60', !/\b3\.60\b/.test(src));
+ok('@version 3.62', /@version\s+3\.62\b/.test(src));
+ok('no leftover 3.61', !/\b3\.61\b/.test(src));
 ok('OAK warning is unchanged', src.includes(OAK));
 ok('blank template warning is present', src.includes(BLANK));
 ok('not-loaded warning is present', src.includes(NOT_LOADED));
@@ -55,6 +55,7 @@ const helpers = new Function(
     + fn('courseIdToken')
     + fn('isValidSiteTemplate')
     + fn('isOakTemplateDefault')
+    + fn('templateFamily')
     + fn('courseGroupKey')
     + fn('currentCourseCandidates')
     + fn('earliestCourseGroup')
