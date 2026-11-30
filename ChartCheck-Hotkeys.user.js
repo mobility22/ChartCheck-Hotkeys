@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.57
+// @version      3.58
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -40,12 +40,6 @@
     let ranchoReviewCount = 0;
     let autoReviewMode = 'Review';
     let busy = false;
-    // Q/W choice for the current course. Empty means the page default
-    // (OAK) is left alone. A later pass must not write that default
-    // back over a choice.
-    let chosenCheckTemplate = '';
-    let chosenPatientKey = '';
-    let chosenApplyKey = '';
     const APPROVE_CHECK_INTERVAL = 5;
 
     // ============================================================
@@ -728,230 +722,7 @@
         return btn && !btn.disabled;
     }
 
-    function clickYesUpdate() {
-        const timer = setInterval(() => {
-            const yes = findElementByText('Yes, update');
-
-            if (yes) {
-                yes.click();
-                clearInterval(timer);
-            }
-        }, CONFIG.dialogPollMs);
-
-        setTimeout(() => {
-            clearInterval(timer);
-        }, CONFIG.dialogTimeoutMs);
-    }
-
     const OAK_TEMPLATE_WARNING = 'The check template is OAK. Change it to the RCO or ROS template for this course. Review is stopped.';
-
-    function templateKind(name) {
-        const value = normalizeText(name).toLowerCase();
-
-        if (value.indexOf('sbrt') >= 0) return 'sbrt';
-        if (value.indexOf('standard') >= 0) return 'standard';
-
-        return '';
-    }
-
-    function templateForCurrentCourse(kind, site) {
-        if (site === 'roseville' && kind === 'standard') return 'ROS_Standard';
-        if (site === 'roseville' && kind === 'sbrt') return 'ROS_SBRT/SRS';
-        if (site === 'rancho' && kind === 'standard') return 'RCO_Standard';
-        if (site === 'rancho' && kind === 'sbrt') return 'RCO_SBRT';
-
-        return '';
-    }
-
-    function courseTemplateForChoice(choice, site) {
-        const chosen = normalizeText(choice);
-
-        if (!chosen || !isValidSiteTemplate(chosen)) return '';
-
-        return templateForCurrentCourse(templateKind(chosen), site) || chosen;
-    }
-
-    // A stored Q/W choice wins. OAK_standard is returned only when
-    // nothing was chosen, and it is never written back over a choice.
-    function resolveTemplateChoice(choice, currentText) {
-        const explicit = courseTemplateForChoice(choice, '');
-
-        if (explicit) return explicit;
-
-        const stored = courseTemplateForChoice(chosenCheckTemplate, '');
-
-        if (stored) return stored;
-
-        return normalizeText(currentText);
-    }
-
-    function rememberChosenCourseTemplate(templateName) {
-        const chosen = normalizeText(templateName);
-
-        if (!chosen || !isValidSiteTemplate(chosen)) return chosenCheckTemplate;
-
-        chosenCheckTemplate = chosen;
-        return chosenCheckTemplate;
-    }
-
-    function optionLabel(option) {
-        if (!option) return '';
-
-        const raw = option.text != null ? option.text : (option.textContent || '');
-
-        return normalizeText(raw).toLowerCase();
-    }
-
-    // Select the named option itself. select.value picks the first
-    // option with that value, and the default OAK option is first, so
-    // a shared or empty value puts OAK_standard back.
-    function applyTemplateOption(select, templateName) {
-        const wanted = normalizeText(templateName).toLowerCase();
-
-        if (!wanted || !select || !select.options) return false;
-
-        const options = Array.from(select.options);
-        let index = -1;
-
-        for (let i = 0; i < options.length; i++) {
-            if (optionLabel(options[i]) === wanted) {
-                index = i;
-                break;
-            }
-        }
-
-        if (index < 0) return false;
-
-        const option = options[index];
-
-        option.selected = true;
-        select.selectedIndex = index;
-
-        const value = option.value != null ? String(option.value) : '';
-
-        if (value !== '') {
-            let same = 0;
-
-            for (let i = 0; i < options.length; i++) {
-                if (String(options[i].value) === value) same++;
-            }
-
-            if (same === 1) select.value = value;
-        }
-
-        if (select.selectedIndex !== index) {
-            option.selected = true;
-            select.selectedIndex = index;
-        }
-
-        if (typeof select.dispatchEvent === 'function' && typeof Event === 'function') {
-            select.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-
-        return select.selectedIndex === index
-            && !isOakTemplateDefault(selectedTemplateText(select));
-    }
-
-    function scheduleTemplateApply(templateName) {
-        let patientKey = '';
-
-        try { patientKey = currentPatientId(); } catch (err) {}
-
-        let siteNow = '';
-
-        try { siteNow = detectPatientSite(); } catch (err) {}
-
-        const nameNow = courseTemplateForChoice(templateName, siteNow)
-            || courseTemplateForChoice(chosenCheckTemplate, siteNow);
-
-        if (!nameNow) return;
-
-        const applyKey = patientKey + '|' + nameNow;
-
-        if (chosenApplyKey === applyKey) return;
-
-        chosenApplyKey = applyKey;
-
-        setTimeout(() => {
-            let site = siteNow;
-
-            try { site = detectPatientSite(); } catch (err) {}
-
-            const name = courseTemplateForChoice(chosenCheckTemplate, site) || nameNow;
-
-            pageScanDirty = true;
-            cachedTemplateSelects = null;
-
-            const selects = getTemplateSelects();
-
-            selects.forEach(select => {
-                const text = selectedTemplateText(select);
-
-                if (isOakTemplateDefault(text) || !isValidSiteTemplate(text)) {
-                    applyTemplateOption(select, name);
-                }
-            });
-
-            if (
-                !selects.length
-                || selects.some(select => isOakTemplateDefault(selectedTemplateText(select)))
-            ) {
-                chosenApplyKey = '';
-                return;
-            }
-
-            if (clickButtonByText('Apply Check Templates Update')) {
-                clickYesUpdate();
-            }
-        }, 500);
-    }
-
-    function setTemplate(templateName) {
-        const remembered = rememberChosenCourseTemplate(templateName);
-        const site = detectPatientSite();
-        const name = courseTemplateForChoice(remembered || templateName, site);
-
-        if (!name) return;
-
-        pageScanDirty = true;
-        cachedTemplateSelects = null;
-        const selects = getTemplateSelects();
-
-        selects.forEach(select => {
-            applyTemplateOption(select, name);
-        });
-
-        scheduleTemplateApply(name);
-    }
-
-    function maybeReapplyChosenTemplate() {
-        const stored = normalizeText(chosenCheckTemplate);
-
-        if (!stored || !isValidSiteTemplate(stored)) return;
-
-        let patientKey = '';
-
-        try { patientKey = currentPatientId(); } catch (err) {}
-
-        if (patientKey !== chosenPatientKey) {
-            pageScanDirty = true;
-            cachedTemplateSelects = null;
-            chosenPatientKey = patientKey;
-            chosenApplyKey = '';
-        }
-
-        const selects = getTemplateSelects();
-
-        if (!selects.length) return;
-        if (!selects.some(select => isOakTemplateDefault(selectedTemplateText(select)))) return;
-
-        const site = detectPatientSite();
-        const name = courseTemplateForChoice(stored, site) || stored;
-        const needs = selects.filter(select => isOakTemplateDefault(selectedTemplateText(select)));
-
-        assignTemplateToSelects(name, needs);
-        scheduleTemplateApply(name);
-    }
 
     function haltReviewIfOakTemplate() {
         pageScanDirty = true;
@@ -1979,61 +1750,6 @@
         if (checksNeedTemplatePrompt()) return false;
 
         return hasCheckResults() || isLoadNextEnabled();
-    }
-
-    function assignTemplateToSelects(templateName, selects) {
-        let assigned = 0;
-        let missed = 0;
-        const site = detectPatientSite();
-        const stored = courseTemplateForChoice(chosenCheckTemplate, site);
-        const explicit = courseTemplateForChoice(templateName, site);
-        const name = stored || explicit;
-
-        (selects || []).forEach(select => {
-            if (!name || !applyTemplateOption(select, name)) {
-                missed++;
-                return;
-            }
-
-            assigned++;
-        });
-
-        return { assigned, missed };
-    }
-
-    async function waitForChecksReady(timeoutMs = 20000) {
-        const start = Date.now();
-
-        while (Date.now() - start < timeoutMs) {
-            if (!autoReviewActive) return false;
-            if (areChecksReady()) return true;
-            await sleep(CONFIG.dialogPollMs);
-        }
-
-        return areChecksReady();
-    }
-
-    async function applyTemplateAndWait(templateName, selects) {
-        const result = assignTemplateToSelects(templateName, selects);
-
-        if (!result.assigned || result.missed) return false;
-
-        await sleep(500);
-        if (!autoReviewActive) return false;
-
-        // Re-assert the choice. A page reset in that wait puts the
-        // default OAK option back, and Apply would commit it.
-        assignTemplateToSelects(templateName, selects);
-
-        if ((selects || []).some(select => isOakTemplateDefault(selectedTemplateText(select)))) {
-            return false;
-        }
-
-        if (clickButtonByText('Apply Check Templates Update')) {
-            clickYesUpdate();
-        }
-
-        return waitForChecksReady();
     }
 
     function countInnermostFractionsLabels(root) {
@@ -3322,18 +3038,9 @@
             return 'stop';
         }
 
-        const targets = (decision.unfilledIndexes || [])
-            .map(index => selects[index])
-            .filter(Boolean);
-
-        const applied = await applyTemplateAndWait(decision.templateName, targets);
-
-        if (!applied) {
-            setReviewNote('Template needed', formatReviewReason('checks?', counts));
-            return 'stop';
-        }
-
-        return 'ok';
+        // Do not select a template. An OAK course stops in
+        // haltReviewIfOakTemplate so the operator picks RCO or ROS.
+        return 'stop';
     }
 
     // ============================================================
@@ -5195,21 +4902,13 @@
         findFailedUncheckedBoxes()[0]?.click();
     }
 
-    function applyRosStandard() {
-        setTemplate('ROS_Standard');
-    }
+    function applyRosStandard() {}
 
-    function applyRosSbrt() {
-        setTemplate('ROS_SBRT/SRS');
-    }
+    function applyRosSbrt() {}
 
-    function applyRcoStandard() {
-        setTemplate('RCO_Standard');
-    }
+    function applyRcoStandard() {}
 
-    function applyRcoSbrt() {
-        setTemplate('RCO_SBRT');
-    }
+    function applyRcoSbrt() {}
 
     function startReview() {
         runLocked(() =>
@@ -5250,9 +4949,9 @@
     // Keyword labels only. Full behavior:
     // S load the next patient, A approve once,
     // D open the first FAIL link, F click the first failed unchecked box,
-    // Q/W choose Standard or SBRT for the current course: ROS on
-    // Roseville, RCO on Rancho. ⇧Q/⇧W are the same kinds. OAK_standard
-    // stays only when nothing was chosen.
+    // Q, W, ⇧Q, and ⇧W do not change the template dropdown.
+    // The operator selects RCO or ROS. Review stops when the course
+    // template is still OAK.
     // R starts Review. Nonstop ON continues past FAIL; OFF stops and
     //   clicks the FAIL link, skipping a FAIL already on the starting
     //   chart. Delay chooses 0 ms or 3000 ms for that wait only.
@@ -6312,24 +6011,6 @@
                 event.preventDefault();
                 event.stopPropagation();
 
-                if (action.sitePair) {
-                    const site = detectPatientSite();
-                    const courseKnown = site === 'roseville' || site === 'rancho';
-
-                    if (courseKnown) {
-                        const coursePair = site === 'rancho' ? 'rco' : 'ros';
-                        const named = templateForCurrentCourse(
-                            action.sbrt ? 'sbrt' : 'standard',
-                            site
-                        );
-
-                        if (named && !isTemplateHotkeyMuted(coursePair, !!action.sbrt)) {
-                            setTemplate(named);
-                            return;
-                        }
-                    }
-                }
-
                 if (
                     action.sitePair
                     && isTemplateHotkeyMuted(action.sitePair, !!action.sbrt)
@@ -6468,7 +6149,6 @@
 
             maybeAutoCopyPatientMrn();
             updateSiteFrame();
-            maybeReapplyChosenTemplate();
             pageScanDirty = false;
         } finally {
             applyingSiteGray = false;
