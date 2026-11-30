@@ -10,12 +10,12 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.58', /@version\s+3\.58\b/.test(src));
-ok('no leftover 3.57', !/\b3\.57\b/.test(src));
+ok('@version 3.59', /@version\s+3\.59\b/.test(src));
+ok('no leftover 3.58', !/\b3\.58\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('overview blocks are deduped and expanded into plan rows', src.includes('function dedupeOverviewBlocks(') && src.includes('function extractPlanRowsFromCells(') && src.includes('function resolvePlanTemplateMatch('));
 ok('tooltip counts include unsel, rows, planLabels, matched, and fail stages', src.includes(" + ' unsel=' + countValue('unsel')") && src.includes(" + ' rows=' + countValue('rows')") && src.includes(" + ' planLabels=' + countValue('planLabels')") && src.includes(" + ' matched=' + countValue('matched')") && src.includes("text += ' fail=' +"));
-ok('SBRT gray-out uses unselected-plan fractions', /function applyPatientSiteGray\([\s\S]*?const totalFractions = readTemplateGrayFractions\(\);/.test(src));
+ok('fraction reader remains without panel gray-out', src.includes('function readTemplateGrayFractions(') && !/function applyPatientSiteGray\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
 
 const helperStart = src.indexOf('    function isValidSiteTemplate(');
 const helperEnd = src.indexOf('    function checksNeedTemplatePrompt(');
@@ -113,7 +113,7 @@ const auto = helpers.templateReviewDecision(
     helpers.resolveReviewSite('unknown', eightPlans),
     named.contexts
 );
-ok('the unmatched red OAK plan auto-selects Standard from its row fx 17', auto.action === 'auto' && auto.templateName === 'ROS_Standard' && JSON.stringify(auto.unfilledIndexes) === JSON.stringify([7]));
+ok('the unmatched red OAK plan stops instead of auto-selecting', auto.action === 'stop' && auto.templateName == null);
 
 const otherPlans = eightPlans.map((plan, index) => (
     index === 7

@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.58', /@version\s+3\.58\b/.test(src));
-ok('no leftover 3.57', !/\b3\.57\b/.test(src));
+ok('@version 3.59', /@version\s+3\.59\b/.test(src));
+ok('no leftover 3.58', !/\b3\.58\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
 ok('v3.34 debug status names stay gone', !src.includes('chartcheck-template-status') && !src.includes('templateStatus') && !src.includes('updateTemplateStatusLine') && !src.includes('formatTemplateStatus') && !src.includes('siteStatusCode'));
@@ -48,10 +48,10 @@ function filled(text) {
 }
 
 const auto30 = decide('roseville', 30, [unfilled()]);
-ok('fx 30 auto-selects ROS Standard and does not stop', auto30.action === 'auto' && auto30.templateName === 'ROS_Standard' && JSON.stringify(auto30.unfilledIndexes) === JSON.stringify([0]));
+ok('fx 30 stops for a manual template and does not auto-select', auto30.action === 'stop' && auto30.message === 'Template needed' && auto30.templateName == null);
 
 const auto30rco = decide('rancho', 16, [unfilled()]);
-ok('fx 16 at Rancho auto-selects RCO Standard', auto30rco.action === 'auto' && auto30rco.templateName === 'RCO_Standard');
+ok('fx 16 at Rancho stops for a manual template', auto30rco.action === 'stop' && auto30rco.templateName == null);
 
 const stop5 = decide('roseville', 5, [unfilled()]);
 ok('fx 5 stops for a manual Std or SBRT pick', stop5.action === 'stop' && stop5.message === 'Template needed');
@@ -72,7 +72,7 @@ const alreadyLowFx = decide('roseville', 3, [filled('ROS_SBRT/SRS')]);
 ok('already-selected SBRT at fx<=5 is left untouched', alreadyLowFx.action === 'ok');
 
 const mixedAuto = decide('roseville', 30, [filled('ROS_Standard'), unfilled()]);
-ok('fx 30 with a mixed page auto-selects only the unfilled dropdown', mixedAuto.action === 'auto' && mixedAuto.templateName === 'ROS_Standard' && JSON.stringify(mixedAuto.unfilledIndexes) === JSON.stringify([1]));
+ok('fx 30 with a mixed page stops instead of auto-selecting', mixedAuto.action === 'stop' && mixedAuto.templateName == null);
 
 const mixedStop = decide('roseville', 5, [filled('ROS_Standard'), unfilled()]);
 ok('fx<=5 stops if any dropdown is unfilled', mixedStop.action === 'stop' && mixedStop.message === 'Template needed');

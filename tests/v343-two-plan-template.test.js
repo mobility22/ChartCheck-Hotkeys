@@ -10,11 +10,11 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.58', /@version\s+3\.58\b/.test(src));
-ok('no leftover 3.57', !/\b3\.57\b/.test(src));
+ok('@version 3.59', /@version\s+3\.59\b/.test(src));
+ok('no leftover 3.58', !/\b3\.58\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
-ok('SBRT gray-out uses unselected-plan fractions', /function applyPatientSiteGray\([\s\S]*?const totalFractions = readTemplateGrayFractions\(\);/.test(src));
+ok('fraction reader remains without panel gray-out', src.includes('function readTemplateGrayFractions(') && !/function applyPatientSiteGray\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
 ok('Review matches each unselected plan to its own overview table', src.includes('function resolvePlanTemplateContexts(') && src.includes('function findOverviewPlanRecords(') && src.includes('function findPlanNameNearSelect('));
 const ensureStart = src.indexOf('    async function ensureReviewTemplates(');
 const ensureEnd = src.indexOf('    // ============================================================\n    // Patient Navigation');
@@ -77,7 +77,7 @@ ok('filled PlanA keeps its own table fx 3; Review still ignores it', twoPlanName
 ok('unselected PlanB uses its own table fx 17, not the first table fx 3', twoPlanNamed[1].tableFound === true && twoPlanNamed[1].totalFractions === 17);
 
 const namedDecision = helpers.templateReviewDecision('roseville', twoPlanNamed);
-ok('two-plan named match auto-selects Standard only on PlanB', namedDecision.action === 'auto' && namedDecision.templateName === 'ROS_Standard' && JSON.stringify(namedDecision.unfilledIndexes) === JSON.stringify([1]));
+ok('two-plan named match stops instead of auto-selecting PlanB', namedDecision.action === 'stop' && namedDecision.templateName == null);
 
 const twoPlanOrder = helpers.resolvePlanTemplateContexts(
     [filledPlan(''), unselectedPlan('')],
@@ -87,7 +87,7 @@ const twoPlanOrder = helpers.resolvePlanTemplateContexts(
     ]
 );
 ok('without names, the second dropdown uses the second table fx 17', twoPlanOrder[1].tableFound === true && twoPlanOrder[1].totalFractions === 17);
-ok('order fallback still auto-selects only the unselected plan', helpers.templateReviewDecision('roseville', twoPlanOrder).action === 'auto' && JSON.stringify(helpers.templateReviewDecision('roseville', twoPlanOrder).unfilledIndexes) === JSON.stringify([1]));
+ok('order fallback stops instead of auto-selecting the unselected plan', helpers.templateReviewDecision('roseville', twoPlanOrder).action === 'stop');
 
 const swappedNames = helpers.resolvePlanTemplateContexts(
     [filledPlan('PlanA'), unselectedPlan('PlanB')],
@@ -96,7 +96,7 @@ const swappedNames = helpers.resolvePlanTemplateContexts(
         { planName: 'PlanA', totalFractions: 3 }
     ]
 );
-ok('name match still works when table order differs', swappedNames[1].totalFractions === 17 && helpers.templateReviewDecision('roseville', swappedNames).action === 'auto');
+ok('name match still works when table order differs', swappedNames[1].totalFractions === 17 && helpers.templateReviewDecision('roseville', swappedNames).action === 'stop');
 
 const missingTable = helpers.resolvePlanTemplateContexts(
     [filledPlan('PlanA'), unselectedPlan('PlanB')],

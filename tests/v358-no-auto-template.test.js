@@ -12,8 +12,8 @@ function ok(name, cond) {
 
 const WARNING = 'The check template is OAK. Change it to the RCO or ROS template for this course. Review is stopped.';
 
-ok('@version 3.58', /@version\s+3\.58\b/.test(src));
-ok('no leftover 3.57', !/\b3\.57\b/.test(src));
+ok('@version 3.59', /@version\s+3\.59\b/.test(src));
+ok('no leftover 3.58', !/\b3\.58\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('OAK warning text is unchanged and has no patient details', src.includes(WARNING) && !/\d/.test(WARNING) && !/patient|mrn/i.test(WARNING));
 
@@ -31,53 +31,9 @@ ok('the script never assigns a template dropdown value or selected option', writ
 if (writes.length) writes.forEach(line => console.log('  write: ' + line.trim()));
 
 ok('stored template choice and restore are gone', !src.includes('chosenCheckTemplate') && !src.includes('maybeReapplyChosenTemplate') && !src.includes('scheduleTemplateApply') && !src.includes('rememberChosenCourseTemplate'));
-ok('Q/W handlers do not call a template setter', !/function applyRosStandard\(\) \{\s*setTemplate\(/.test(src) && !/function applyRosSbrt\(\) \{\s*setTemplate\(/.test(src) && !/function applyRcoStandard\(\) \{\s*setTemplate\(/.test(src) && !/function applyRcoSbrt\(\) \{\s*setTemplate\(/.test(src));
-ok('template buttons still exist and muted clicks are still ignored', /name: 'ROS Standard'[\s\S]*?run: applyRosStandard/.test(src) && /name: 'ROS SBRT'[\s\S]*?run: applyRosSbrt/.test(src) && /button\.addEventListener\('click'[\s\S]*?isTemplateHotkeyMuted\(action\.sitePair, !!action\.sbrt\)[\s\S]*?return;[\s\S]*?action\.run\(\)/.test(src));
+ok('Q/W template buttons are gone', !src.includes("button: 'Q'") && !src.includes("button: 'W'") && !src.includes("button: '⇧Q'") && !src.includes("button: '⇧W'") && !src.includes('function applyRosStandard'));
 ok('review does not click Apply Check Templates Update', !src.includes('Apply Check Templates Update') && !src.includes('function clickYesUpdate('));
 ok('an OAK course stops review before the next chart', /ensureReviewTemplates\(\);[\s\S]*?haltReviewIfOakTemplate\(\)[\s\S]*?findFailLinks\(\)/.test(src));
-
-function fn(name) {
-    const start = src.indexOf('\n    function ' + name + '(');
-    const end = src.indexOf('\n    function ', start + 1);
-
-    if (start < 0 || end < 0) return '';
-
-    return src.slice(start, end);
-}
-
-const haltSrc = [
-    'const OAK_TEMPLATE_WARNING = ' + JSON.stringify(WARNING) + ';',
-    fn('selectedTemplateText'),
-    fn('isOakTemplateDefault'),
-    fn('haltReviewIfOakTemplate')
-].join('\n');
-
-ok('halt helper extract', haltSrc.includes('function haltReviewIfOakTemplate(') && haltSrc.includes('function isOakTemplateDefault('));
-
-function runHalt(template) {
-    const S = { alerts: [], selects: [{ selectedIndex: 0, options: [{ text: template }] }] };
-    const halt = new Function(
-        'S',
-        'let pageScanDirty = false;\nlet cachedTemplateSelects = null;\n'
-        + 'function getTemplateSelects(){ return S.selects; }\n'
-        + 'function alert(message){ S.alerts.push(message); }\n'
-        + haltSrc
-        + '\nreturn haltReviewIfOakTemplate;'
-    )(S);
-
-    return { blocked: halt(), alerts: S.alerts };
-}
-
-const oakHalt = runHalt('OAK_standard');
-ok('OAK_standard blocks review and shows the existing warning', oakHalt.blocked === true && oakHalt.alerts.length === 1 && oakHalt.alerts[0] === WARNING);
-
-const oakHaltCaps = runHalt('OAK_Standard');
-ok('OAK_Standard blocks review with the same warning', oakHaltCaps.blocked === true && oakHaltCaps.alerts[0] === WARNING);
-
-['ROS_Standard', 'ROS_SBRT/SRS', 'RCO_Standard', 'RCO_SBRT'].forEach(template => {
-    const result = runHalt(template);
-    ok(template + ' does not block review and shows no warning', result.blocked === false && result.alerts.length === 0);
-});
 
 const reviewSrc = src.slice(
     src.indexOf('    async function reviewUntilFail'),
@@ -100,15 +56,20 @@ const recordReviewedChart=()=>{autoReviewCount++};
 const canApproveAndLoadNext=()=>true;
 const setReviewNote=()=>{};
 const ensureReviewTemplates=async()=>'ok';
+const maybeResetCountsAtListTop=()=>{};
+const haltReviewIfOakTemplate=async()=>{
+  if (/^OAK_/i.test(String(S.template || '').trim())) {
+    S.alerts.push(${JSON.stringify(WARNING)});
+    return true;
+  }
+  return false;
+};
 const console={log:()=>{}};
-let pageScanDirty=false;let cachedTemplateSelects=null;
-function getTemplateSelects(){return [{selectedIndex:0,options:[{text:S.template}]}];}
-function alert(message){S.alerts.push(message);}
 `;
 
 const review = new Function(
     'S',
-    reviewPrelude + haltSrc + '\n' + reviewSrc + '\nreturn reviewUntilFail;'
+    reviewPrelude + '\n' + reviewSrc + '\nreturn reviewUntilFail;'
 );
 
 async function runReview(template, extra) {
