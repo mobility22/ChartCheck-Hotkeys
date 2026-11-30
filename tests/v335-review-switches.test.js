@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.56', /@version\s+3\.56\b/.test(src));
-ok('no leftover 3.55', !/\b3\.55\b/.test(src));
+ok('@version 3.57', /@version\s+3\.57\b/.test(src));
+ok('no leftover 3.56', !/\b3\.56\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
 ok('Quick Review / NS Review / Slow review actions are gone', !src.includes("name: 'Quick Review'") && !src.includes("name: 'NS Review'") && !src.includes("name: 'Slow review'"));
@@ -76,7 +76,7 @@ const loadNextPatient=()=>{if(S.idx+1>=S.charts.length)return false;S.idx++;if(S
 const waitForPatientIdentityChange=async()=>{S.waits.push(S.idx);return {id:S.idx};};
 const patientChanged=(a,b)=>a&&b&&a.id!==b.id;
 const recordReviewedChart=()=>{autoReviewCount++};const canApproveAndLoadNext=()=>true;
-const setReviewNote=()=>{};const ensureReviewTemplates=async()=>'ok';
+const setReviewNote=()=>{};const ensureReviewTemplates=async()=>'ok';const haltReviewIfOakTemplate=()=>false;
 const console={log:()=>{}};`;
 const make = new Function('S', prelude + fnSrc + 'return reviewUntilFail;');
 const charts = [false, false, true, false, false, true, false];
