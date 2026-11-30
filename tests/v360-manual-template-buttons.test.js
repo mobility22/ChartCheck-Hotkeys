@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.60', /@version\s+3\.60\b/.test(src));
-ok('no leftover 3.59', !/\b3\.59\b/.test(src));
+ok('@version 3.61', /@version\s+3\.61\b/.test(src));
+ok('no leftover 3.60', !/\b3\.60\b/.test(src));
 ok('Q selects ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('W selects ROS_SBRT/SRS', /function applyRosSbrt\(\) \{\s*applyClickedTemplate\('ROS_SBRT\/SRS'\);/.test(src));
 ok('Shift+Q selects RCO_Standard', /function applyRcoStandard\(\) \{\s*applyClickedTemplate\('RCO_Standard'\);/.test(src));
@@ -43,6 +43,11 @@ const helpers = new Function(
     + fn('isValidSiteTemplate')
     + fn('isOakTemplateDefault')
     + fn('selectedTemplateText')
+    + fn('templateIntent')
+    + fn('optionTextOf')
+    + fn('optionMatchesIntent')
+    + fn('findTemplateOption')
+    + fn('writeTemplateOption')
     + fn('courseGroupKey')
     + fn('currentCourseCandidates')
     + fn('preferredTemplatePool')
@@ -143,7 +148,7 @@ const wrong = makeSelect(['OAK_standard', 'ROS_Standard'], 0);
 ok('a name that is not on the dropdown does not change it', helpers.selectExactTemplateOption(wrong, 'RCO_Standard') === false && wrong.selectedIndex === 0 && helpers.selectedTemplateText(wrong) === 'OAK_standard');
 
 const near = makeSelect(['OAK_standard', 'ROS_standard'], 0);
-ok('a near name is not accepted as ROS_Standard', helpers.selectExactTemplateOption(near, 'ROS_Standard') === false && near.selectedIndex === 0);
+ok('ROS_standard still matches the ROS Standard button', helpers.selectExactTemplateOption(near, 'ROS_Standard') === true && helpers.selectedTemplateText(near) === 'ROS_standard' && near.selectedIndex === 1);
 
 if (failed) {
     process.exitCode = 1;

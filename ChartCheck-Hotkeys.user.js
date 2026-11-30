@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.60
+// @version      3.61
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -728,44 +728,126 @@
     }
 
     function clickYesUpdate() {
-        const timer = setInterval(() => {
-            const yes = findElementByText('Yes, update');
+        return new Promise(resolve => {
+            const timer = setInterval(() => {
+                const yes = findElementByText('Yes, update');
 
-            if (yes) {
-                yes.click();
+                if (yes) {
+                    yes.click();
+                    clearInterval(timer);
+                    clearTimeout(stop);
+                    resolve(true);
+                }
+            }, 250);
+
+            const stop = setTimeout(() => {
                 clearInterval(timer);
-            }
-        }, 250);
-
-        setTimeout(() => {
-            clearInterval(timer);
-        }, 8000);
+                resolve(false);
+            }, 8000);
+        });
     }
 
     const TEMPLATE_MISMATCH_WARNING = 'The check template did not switch to the chosen template. It was not applied.';
+    const TEMPLATE_SETTLE_MS = 750;
 
-    // Exact option text only. select.value selects the first option
-    // with that value, and the default OAK option is first.
-    function selectExactTemplateOption(select, templateName) {
+    function templateIntent(templateName) {
+        const name = String(templateName || '');
+        const upper = name.toUpperCase();
+        let site = '';
+
+        if (upper.indexOf('ROS') === 0) site = 'ROS';
+        else if (upper.indexOf('RCO') === 0) site = 'RCO';
+
+        let kind = '';
+
+        if (/sbrt|srs/i.test(name)) kind = 'sbrt';
+        else if (/standard/i.test(name)) kind = 'standard';
+
+        return { site: site, kind: kind, canonical: name };
+    }
+
+    function optionTextOf(option) {
+        return option && option.text != null ? String(option.text) : '';
+    }
+
+    // Site prefix plus Standard, or SBRT/SRS. OAK never matches.
+    function optionMatchesIntent(text, intent) {
+        const value = normalizeText(text);
+
+        if (!value || !intent || !intent.site || /^OAK/i.test(value)) return false;
+        if (value.toUpperCase().indexOf(intent.site) !== 0) return false;
+        if (intent.kind === 'standard') return /standard/i.test(value);
+        if (intent.kind === 'sbrt') return /sbrt|srs/i.test(value);
+
+        return false;
+    }
+
+    function templateOptionNames(selects) {
+        const names = [];
+        const seen = {};
+
+        (selects || []).forEach(select => {
+            Array.from((select && select.options) || []).forEach(option => {
+                const text = normalizeText(optionTextOf(option));
+
+                if (!/^(ROS|RCO|OAK)/i.test(text) || seen[text]) return;
+
+                seen[text] = true;
+                names.push(text);
+            });
+        });
+
+        return names;
+    }
+
+    function findTemplateOption(select, templateName) {
+        const intent = templateIntent(templateName);
         const options = Array.from((select && select.options) || []);
-        let index = -1;
+        const hits = [];
 
-        for (let i = 0; i < options.length; i++) {
-            const text = options[i] && options[i].text != null ? String(options[i].text) : '';
+        options.forEach((option, index) => {
+            const text = optionTextOf(option);
 
-            if (text === templateName) {
-                index = i;
-                break;
-            }
+            if (optionMatchesIntent(text, intent)) hits.push({ index: index, text: text });
+        });
+
+        if (!hits.length) return null;
+
+        const exact = hits.find(hit => hit.text === intent.canonical);
+
+        if (exact) return exact;
+        if (hits.length === 1) return hits[0];
+
+        return { ambiguous: true, hits: hits };
+    }
+
+    function templateChoiceWarning(selects) {
+        const names = templateOptionNames(selects);
+        const listed = names.length ? names.join(', ') : 'none';
+
+        return 'No matching template option. Nothing was changed. Choices: ' + listed;
+    }
+
+    function templateMismatchWarning(actual) {
+        const shown = normalizeText(actual);
+
+        if (/^(ROS|RCO|OAK)/i.test(shown)) {
+            return 'The check template is ' + shown + ', not the chosen template.';
         }
 
-        if (index < 0) return false;
+        return TEMPLATE_MISMATCH_WARNING;
+    }
 
-        options[index].selected = true;
+    // selectedIndex only. select.value would select the first option
+    // with the same value, which is OAK when OAK is listed first.
+    function writeTemplateOption(select, index) {
+        if (!select || index < 0 || !select.options || !select.options[index]) {
+            return '';
+        }
+
         select.selectedIndex = index;
 
         if (select.selectedIndex !== index) {
-            options[index].selected = true;
             select.selectedIndex = index;
         }
 
@@ -773,49 +855,84 @@
             select.dispatchEvent(new Event('change', { bubbles: true }));
         }
 
-        return selectedTemplateText(select) === templateName;
+        return selectedTemplateText(select);
     }
 
-    function applyClickedTemplate(templateName) {
+    function selectExactTemplateOption(select, templateName) {
+        const pick = findTemplateOption(select, templateName);
+
+        if (!pick || pick.ambiguous) return false;
+
+        const written = writeTemplateOption(select, pick.index);
+
+        return written === pick.text && optionMatchesIntent(written, templateIntent(templateName));
+    }
+
+    function currentTemplateTexts() {
+        const assessment = readCurrentCourseAssessment();
+        const current = assessment && assessment.current ? assessment.current : [];
+
+        return current.map(item => (item && item.text) || selectedTemplateText(item && item.select));
+    }
+
+    function textsMatchIntent(texts, templateName) {
+        const list = texts || [];
+
+        if (!list.length) return false;
+
+        return list.every(text => optionMatchesIntent(text, templateIntent(templateName)));
+    }
+
+    async function applyClickedTemplate(templateName) {
         const assessment = readCurrentCourseAssessment();
         const current = assessment && assessment.current ? assessment.current : [];
         const selects = current.map(item => item && item.select).filter(Boolean);
 
+        function warn(message) {
+            setReviewNote(message, '');
+
+            try { alert(message); } catch (err) {}
+        }
+
         if (!selects.length) {
-            setReviewNote(TEMPLATE_NOT_LOADED_WARNING, '');
-
-            try { alert(TEMPLATE_NOT_LOADED_WARNING); } catch (err) {}
-
+            warn(TEMPLATE_NOT_LOADED_WARNING);
             return false;
         }
 
-        let matched = true;
+        const picks = selects.map(select => findTemplateOption(select, templateName));
 
-        selects.forEach(select => {
-            if (!selectExactTemplateOption(select, templateName)) matched = false;
-        });
-
-        if (!matched || selects.some(select => selectedTemplateText(select) !== templateName)) {
-            setReviewNote(TEMPLATE_MISMATCH_WARNING, '');
-
-            try { alert(TEMPLATE_MISMATCH_WARNING); } catch (err) {}
-
+        if (picks.some(pick => !pick || pick.ambiguous)) {
+            warn(templateChoiceWarning(selects));
             return false;
         }
 
-        setTimeout(() => {
-            if (selects.some(select => selectedTemplateText(select) !== templateName)) {
-                setReviewNote(TEMPLATE_MISMATCH_WARNING, '');
+        const written = selects.map((select, index) => writeTemplateOption(select, picks[index].index));
 
-                try { alert(TEMPLATE_MISMATCH_WARNING); } catch (err) {}
+        if (written.some((text, index) => text !== picks[index].text || !optionMatchesIntent(text, templateIntent(templateName)))) {
+            warn(templateMismatchWarning(written[0]));
+            return false;
+        }
 
-                return;
+        await sleep(TEMPLATE_SETTLE_MS);
+
+        const settled = currentTemplateTexts();
+
+        if (!textsMatchIntent(settled, templateName)) {
+            warn(templateMismatchWarning(settled[0]));
+            return false;
+        }
+
+        if (clickButtonByText('Apply Check Templates Update')) {
+            await clickYesUpdate();
+            await sleep(TEMPLATE_SETTLE_MS);
+
+            const afterUpdate = currentTemplateTexts();
+
+            if (!textsMatchIntent(afterUpdate, templateName)) {
+                warn(templateMismatchWarning(afterUpdate[0]));
+                return false;
             }
-
-            if (clickButtonByText('Apply Check Templates Update')) {
-                clickYesUpdate();
-            }
-        }, 500);
+        }
 
         return true;
     }
