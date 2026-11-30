@@ -28,20 +28,16 @@ const BLANK = 'The check template is not selected. Select the RCO or ROS templat
 const NOT_LOADED = 'Template not loaded. The current course check template did not appear. Review is stopped.';
 const UNVERIFIED = 'Template needed / cannot verify template';
 
-ok('@version 3.59', /@version\s+3\.59\b/.test(src));
-ok('no leftover 3.58', !/\b3\.58\b/.test(src));
+ok('@version 3.60', /@version\s+3\.60\b/.test(src));
+ok('no leftover 3.59', !/\b3\.59\b/.test(src));
 ok('OAK warning is unchanged', src.includes(OAK));
 ok('blank template warning is present', src.includes(BLANK));
 ok('not-loaded warning is present', src.includes(NOT_LOADED));
 ok('unverified warning is present', src.includes(UNVERIFIED));
-ok('Q/W buttons are gone', !src.includes("button: 'Q'") && !src.includes("button: 'W'") && !src.includes("button: '⇧Q'") && !src.includes("button: '⇧W'"));
-ok('no template dropdown writes', !src.split('\n').some(line => (
-    /select\.value\s*=(?!=)/.test(line)
-    || /selectedIndex\s*=(?!=)/.test(line)
-    || /\.selected\s*=/.test(line)
-)));
-ok('no template apply click', !src.includes('Apply Check Templates Update') && !src.includes('function clickYesUpdate(') && !src.includes('function clickButtonByText('));
-ok('dead check helpers are gone', !src.includes('function areChecksReady(') && !src.includes('function hasCheckResults(') && !src.includes('function isLoadNextEnabled(') && !src.includes('dialogPollMs') && !src.includes('dialogTimeoutMs'));
+ok('manual Q/W buttons select the 3.56 option names', src.includes("applyClickedTemplate('ROS_Standard')") && src.includes("applyClickedTemplate('ROS_SBRT/SRS')") && src.includes("applyClickedTemplate('RCO_Standard')") && src.includes("applyClickedTemplate('RCO_SBRT')"));
+ok('manual selection never assigns select.value', !src.split('\n').some(line => /select\.value\s*=(?!=)/.test(line)));
+ok('automatic paths do not click Yes, update', !/function (reviewUntilFail|reviewApproveUntilFail|approveOnce|refreshPatientSiteGray|haltReviewIfOakTemplate|ensureReviewTemplates)\([\s\S]*?clickYesUpdate\(/.test(src));
+ok('unused check-ready helpers stay gone', !src.includes('function areChecksReady(') && !src.includes('function hasCheckResults(') && !src.includes('function isLoadNextEnabled(') && !src.includes('dialogPollMs') && !src.includes('dialogTimeoutMs'));
 ok('template decision has no auto branch', !src.includes("action: 'auto'"));
 ok('approve once checks the template before clicking', /function approveOnce\(\) \{[\s\S]*await haltReviewIfOakTemplate\(\)[\s\S]*Approve and Load Next/.test(src));
 ok('auto-approve checks the template before clicking', /async function reviewApproveUntilFail[\s\S]*await haltReviewIfOakTemplate\(\)[\s\S]*approveBtn\.click\(\)/.test(src));
@@ -61,6 +57,7 @@ const helpers = new Function(
     + fn('isOakTemplateDefault')
     + fn('courseGroupKey')
     + fn('currentCourseCandidates')
+    + fn('earliestCourseGroup')
     + fn('fractionCourseKeyFromRows')
     + fn('assessCurrentCourseTemplates')
     + fn('isFirstListRow')

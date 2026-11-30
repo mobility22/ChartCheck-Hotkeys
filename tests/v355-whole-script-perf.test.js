@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.59', /@version\s+3\.59\b/.test(src));
-ok('no leftover 3.58', !/\b3\.58\b/.test(src));
+ok('@version 3.60', /@version\s+3\.60\b/.test(src));
+ok('no leftover 3.59', !/\b3\.59\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('interval refresh stays 800ms', src.includes('const SITE_GRAY_REFRESH_MS = 800') && src.includes('setInterval(refreshPatientSiteGray, SITE_GRAY_REFRESH_MS)'));
 ok('one shared debounced observer queues at 300ms', src.includes('function queueSiteGrayRefresh(') && src.includes('function markPageScanDirty(') && /setTimeout\(\(\) => \{[\s\S]*?refreshPatientSiteGray\(\);\s*\}, SITE_GRAY_MUTATION_DEBOUNCE_MS\)/.test(src) && src.includes('SITE_GRAY_MUTATION_DEBOUNCE_MS = 300'));
@@ -19,13 +19,13 @@ ok('observer still ignores panel and DOM-copy mutations', src.includes('function
 ok('observer marks caches dirty then queues the shared refresh', /function startSiteGrayRefresh\([\s\S]*?markPageScanDirty\(\);\s*queueSiteGrayRefresh\(\);/.test(src));
 ok('v3.52 gray-out cache is unchanged', src.includes('function cachedGrayFractions(') && src.includes('function grayFractionPageSignature(') && src.includes('SITE_GRAY_MUTATION_DEBOUNCE_MS = 300'));
 ok('idle refresh skips work when the page signature is unchanged', /function refreshPatientSiteGray\([\s\S]*?function cheapIdleSignature\(|function cheapIdleSignature\([\s\S]*?function refreshPatientSiteGray\(/.test(src) && /if \(changed \|\| lastAppliedSite == null \|\| lastAppliedSite === 'unknown'\) \{\s*applyPatientSiteGray\(detectPatientSite\(\)\);/.test(src));
-ok('refresh still calls maybeAutoCopy', /function refreshPatientSiteGray\([\s\S]*?maybeAutoCopyPatientMrn\(\);/.test(src));
+ok('refresh still calls maybeAutoCopy and updateSiteFrame', /function refreshPatientSiteGray\([\s\S]*?maybeAutoCopyPatientMrn\(\);\s*updateSiteFrame\(\);/.test(src));
 ok('buttons and selects are collected with a targeted query, not a recursive * walk', src.includes("function collectDeepByQuery(") && /function findButtons\([\s\S]*?collectDeepByQuery\(root, 'button'/.test(src) && /function findSelects\([\s\S]*?collectDeepByQuery\(root, 'select'/.test(src) && !/function findSelects\([\s\S]*?walkDom\(root, el => \{[\s\S]*?findSelects\(el\.shadowRoot\)/.test(src));
 ok('template selects and overview documents are cached until the DOM is dirty', /function getTemplateSelects\([\s\S]*?cachedTemplateSelects/.test(src) && /function overviewDocuments\([\s\S]*?cachedOverviewDocs/.test(src) && /function findPatientsSidebar\([\s\S]*?cachedPatientsSidebar/.test(src));
 ok('center-line text is reused from a cached connected element', /function findCenterLineText\([\s\S]*?cachedCenterLineEl/.test(src));
 ok('visible template selects skip getComputedStyle', /function isLikelyVisibleSelect\([\s\S]*?if \(wide > 0 \|\| tall > 0\) return true;/.test(src));
 ok('already-copied MRN skips the banner document walk', /if \(copiedIdentity === identity && !awaitingFreshBanner\) \{\s*return;\s*\}[\s\S]*?const obs = bannerObservation\(\);/.test(src));
-ok('yellow site frame is gone', !src.includes('function updateSiteFrame(') && !src.includes('chartcheck-site-frame'));
+ok('site frame skips style writes when the box is unchanged', /function updateSiteFrame\([\s\S]*?if \(key === lastSiteFrameKey\) return;/.test(src));
 ok('overview signatures hash table text, not only length', src.includes('function cheapTextHash(') && /function cheapOverviewTextSignature\([\s\S]*?hash \^= cheapTextHash\(text\)/.test(src));
 ok('self-mutations are still ignored while applying site gray', /function queueSiteGrayRefresh\([\s\S]*?if \(applyingSiteGray \|\| siteGrayQueued\) return;/.test(src) && /const observer = new MutationObserver\([\s\S]*?if \(applyingSiteGray \|\| siteGrayQueued\) return;/.test(src));
 
