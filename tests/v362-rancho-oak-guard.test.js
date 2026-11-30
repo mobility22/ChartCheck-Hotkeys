@@ -26,8 +26,8 @@ function fn(name) {
 const OAK = 'The check template is OAK. Change it to the RCO template for this course. Review is stopped.';
 const WRONG = 'The check template does not match this site. Change it to the RCO template. Review is stopped.';
 
-ok('@version 3.64', /@version\s+3\.64\b/.test(src));
-ok('no leftover 3.63', !/\b3\.63\b/.test(src));
+ok('@version 3.65', /@version\s+3\.65\b/.test(src));
+ok('no leftover 3.64', !/\b3\.64\b/.test(src));
 ok('wrong-site warning is present', src.includes(WRONG));
 ok('OAK detection is not limited to the OAK_ prefix', !/function isOakTemplateDefault\([\s\S]*?return \/\^OAK_\/i\.test/.test(src));
 
