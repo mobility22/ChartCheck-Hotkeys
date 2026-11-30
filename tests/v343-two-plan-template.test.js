@@ -10,11 +10,11 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.59', /@version\s+3\.59\b/.test(src));
-ok('no leftover 3.58', !/\b3\.58\b/.test(src));
+ok('@version 3.60', /@version\s+3\.60\b/.test(src));
+ok('no leftover 3.59', !/\b3\.59\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
-ok('fraction reader remains without panel gray-out', src.includes('function readTemplateGrayFractions(') && !/function applyPatientSiteGray\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
+ok('SBRT gray-out uses unselected-plan fractions', /function applyPatientSiteGray\([\s\S]*?const totalFractions = readTemplateGrayFractions\(\);/.test(src));
 ok('Review matches each unselected plan to its own overview table', src.includes('function resolvePlanTemplateContexts(') && src.includes('function findOverviewPlanRecords(') && src.includes('function findPlanNameNearSelect('));
 const ensureStart = src.indexOf('    async function ensureReviewTemplates(');
 const ensureEnd = src.indexOf('    // ============================================================\n    // Patient Navigation');

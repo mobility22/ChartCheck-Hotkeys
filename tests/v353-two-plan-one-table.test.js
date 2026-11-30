@@ -10,14 +10,14 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.59', /@version\s+3\.59\b/.test(src));
-ok('no leftover 3.58', !/\b3\.58\b/.test(src));
+ok('@version 3.60', /@version\s+3\.60\b/.test(src));
+ok('no leftover 3.59', !/\b3\.59\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('overview columns are read from every header row', src.includes('function tableHeadRows(') && src.includes('function readPlanColumnsFromTable(') && src.includes('function combinedHeaderCellText('));
 ok('readPlanRowsFromOverviewTable uses the multi-row column reader', /function readPlanRowsFromOverviewTable\([\s\S]*?readPlanColumnsFromTable\(table\)/.test(src));
 ok('a fractions row with no header names still emits one row per total', /function readPlanRowsFromOverviewTable\([\s\S]*?readAllFractionTotalsFromCells\(texts\)/.test(src));
 ok('v3.52 gray-out cache is unchanged', src.includes('function cachedGrayFractions(') && src.includes('function grayFractionPageSignature(') && src.includes('SITE_GRAY_MUTATION_DEBOUNCE_MS = 300'));
-ok('applyPatientSiteGray no longer reads fraction totals', !/function applyPatientSiteGray\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
+ok('applyPatientSiteGray still uses readTemplateGrayFractions', /function applyPatientSiteGray\([\s\S]*?const totalFractions = readTemplateGrayFractions\(\);/.test(src));
 
 const helperStart = src.indexOf('    function isValidSiteTemplate(');
 const helperEnd = src.indexOf('    function checksNeedTemplatePrompt(');

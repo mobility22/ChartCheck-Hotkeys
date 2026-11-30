@@ -10,13 +10,13 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.59', /@version\s+3\.59\b/.test(src));
-ok('no leftover 3.58', !/\b3\.58\b/.test(src));
+ok('@version 3.60', /@version\s+3\.60\b/.test(src));
+ok('no leftover 3.59', !/\b3\.59\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('visible stop text is still only Template needed', /setReviewNote\('Template needed'/.test(src) && !src.includes("'Template needed: checks not ready, pick manually'"));
 ok('stop reason is stored on the status note title', /note\.title = value \+ ' \(' \+ detail \+ '\)'/.test(src) && /pointer-events:\s*auto;/.test(src));
 ok('course titles are matched before plan names and order', src.includes('function courseKeysMatch(') && src.includes('function findCourseLabelNearSelect(') && src.includes('function resolveReviewSite('));
-ok('fraction reader remains without panel gray-out', src.includes('function readTemplateGrayFractions(') && !/function applyPatientSiteGray\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
+ok('SBRT gray-out uses unselected-plan fractions', /function applyPatientSiteGray\([\s\S]*?const totalFractions = readTemplateGrayFractions\(\);/.test(src));
 
 const helperStart = src.indexOf('    function isValidSiteTemplate(');
 const helperEnd = src.indexOf('    function checksNeedTemplatePrompt(');

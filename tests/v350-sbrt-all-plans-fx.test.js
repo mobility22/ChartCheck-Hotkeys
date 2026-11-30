@@ -10,12 +10,12 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.59', /@version\s+3\.59\b/.test(src));
-ok('no leftover 3.58', !/\b3\.58\b/.test(src));
+ok('@version 3.60', /@version\s+3\.60\b/.test(src));
+ok('no leftover 3.59', !/\b3\.59\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('gray-out helper was renamed to consider every plan', src.includes('function sbrtGrayFractionsFromPlans(') && !src.includes('function sbrtGrayFractionsFromUnselected('));
 ok('readTemplateGrayFractions uses the plan helper with a page-wide fallback', /function computeTemplateGrayFractions\([\s\S]*?sbrtGrayFractionsWithFallback\(match\.contexts, readTotalFractions\(\)\)/.test(src) && /function readTemplateGrayFractions\([\s\S]*?cachedGrayFractions\(grayFractionPageSignature\(selects\)/.test(src));
-ok('applyPatientSiteGray no longer reads fraction totals', !/function applyPatientSiteGray\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
+ok('applyPatientSiteGray uses the same plan fraction source', /function applyPatientSiteGray\([\s\S]*?const totalFractions = readTemplateGrayFractions\(\);/.test(src));
 ok('template clicks use the same plan fraction source', /function isTemplateHotkeyMuted\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
 ok('filled or already-selected plans are no longer skipped', !/state\.filled \|\| state\.unselected === false/.test(src));
 

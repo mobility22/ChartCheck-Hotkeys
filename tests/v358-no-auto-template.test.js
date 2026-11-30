@@ -12,8 +12,8 @@ function ok(name, cond) {
 
 const WARNING = 'The check template is OAK. Change it to the RCO or ROS template for this course. Review is stopped.';
 
-ok('@version 3.59', /@version\s+3\.59\b/.test(src));
-ok('no leftover 3.58', !/\b3\.58\b/.test(src));
+ok('@version 3.60', /@version\s+3\.60\b/.test(src));
+ok('no leftover 3.59', !/\b3\.59\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('OAK warning text is unchanged and has no patient details', src.includes(WARNING) && !/\d/.test(WARNING) && !/patient|mrn/i.test(WARNING));
 
@@ -26,13 +26,32 @@ function assignmentLines(text) {
     });
 }
 
-const writes = assignmentLines(src);
-ok('the script never assigns a template dropdown value or selected option', writes.length === 0);
-if (writes.length) writes.forEach(line => console.log('  write: ' + line.trim()));
+function body(name) {
+    const marker = 'function ' + name + '(';
+    const start = src.indexOf(marker);
+    if (start < 0) return '';
+    const next = src.indexOf('\n    function ', start + marker.length);
+    const nextAsync = src.indexOf('\n    async function ', start + marker.length);
+    let end = next;
+    if (nextAsync >= 0 && (end < 0 || nextAsync < end)) end = nextAsync;
+    return end > start ? src.slice(start, end) : '';
+}
+
+const automaticBodies = [
+    body('reviewUntilFail'),
+    body('reviewApproveUntilFail'),
+    body('approveOnce'),
+    body('refreshPatientSiteGray'),
+    body('haltReviewIfOakTemplate'),
+    body('ensureReviewTemplates')
+].join('\n');
+const automaticWrites = assignmentLines(automaticBodies);
+ok('review, approve, and refresh do not write a template dropdown', automaticWrites.length === 0 && !automaticBodies.includes('Apply Check Templates Update') && !automaticBodies.includes('clickYesUpdate'));
+if (automaticWrites.length) automaticWrites.forEach(line => console.log('  write: ' + line.trim()));
 
 ok('stored template choice and restore are gone', !src.includes('chosenCheckTemplate') && !src.includes('maybeReapplyChosenTemplate') && !src.includes('scheduleTemplateApply') && !src.includes('rememberChosenCourseTemplate'));
-ok('Q/W template buttons are gone', !src.includes("button: 'Q'") && !src.includes("button: 'W'") && !src.includes("button: '⇧Q'") && !src.includes("button: '⇧W'") && !src.includes('function applyRosStandard'));
-ok('review does not click Apply Check Templates Update', !src.includes('Apply Check Templates Update') && !src.includes('function clickYesUpdate('));
+ok('manual Q/W buttons are present', src.includes("button: 'Q'") && src.includes("button: 'W'") && src.includes("button: '⇧Q'") && src.includes("button: '⇧W'") && src.includes('function applyRosStandard'));
+ok('Yes, update is only reachable from the manual click helper', src.includes('function clickYesUpdate(') && src.includes("clickButtonByText('Apply Check Templates Update')") && !automaticBodies.includes('clickYesUpdate'));
 ok('an OAK course stops review before the next chart', /ensureReviewTemplates\(\);[\s\S]*?haltReviewIfOakTemplate\(\)[\s\S]*?findFailLinks\(\)/.test(src));
 
 const reviewSrc = src.slice(

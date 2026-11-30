@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.59
+// @version      3.60
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -83,6 +83,7 @@
     let cachedCenterLineEl = null;
     let cachedIdleSignature = '';
     let lastAppliedSite = null;
+    let lastSiteFrameKey = '';
 
     function markPageScanDirty() {
         pageScanDirty = true;
@@ -159,6 +160,7 @@
     let panel;
     let statusEl;
     let helpList;
+    let siteFrame;
     let domCopyBtn;
     let panelHidden = false;
     let trackedIdentity = '';
@@ -714,6 +716,110 @@
         return btn && !btn.disabled;
     }
 
+    function clickButtonByText(text) {
+        const btn = findButtons().find(
+            button => button.textContent.trim() === text
+        );
+
+        if (!btn || btn.disabled) return false;
+
+        btn.click();
+        return true;
+    }
+
+    function clickYesUpdate() {
+        const timer = setInterval(() => {
+            const yes = findElementByText('Yes, update');
+
+            if (yes) {
+                yes.click();
+                clearInterval(timer);
+            }
+        }, 250);
+
+        setTimeout(() => {
+            clearInterval(timer);
+        }, 8000);
+    }
+
+    const TEMPLATE_MISMATCH_WARNING = 'The check template did not switch to the chosen template. It was not applied.';
+
+    // Exact option text only. select.value selects the first option
+    // with that value, and the default OAK option is first.
+    function selectExactTemplateOption(select, templateName) {
+        const options = Array.from((select && select.options) || []);
+        let index = -1;
+
+        for (let i = 0; i < options.length; i++) {
+            const text = options[i] && options[i].text != null ? String(options[i].text) : '';
+
+            if (text === templateName) {
+                index = i;
+                break;
+            }
+        }
+
+        if (index < 0) return false;
+
+        options[index].selected = true;
+        select.selectedIndex = index;
+
+        if (select.selectedIndex !== index) {
+            options[index].selected = true;
+            select.selectedIndex = index;
+        }
+
+        if (typeof select.dispatchEvent === 'function' && typeof Event === 'function') {
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        return selectedTemplateText(select) === templateName;
+    }
+
+    function applyClickedTemplate(templateName) {
+        const assessment = readCurrentCourseAssessment();
+        const current = assessment && assessment.current ? assessment.current : [];
+        const selects = current.map(item => item && item.select).filter(Boolean);
+
+        if (!selects.length) {
+            setReviewNote(TEMPLATE_NOT_LOADED_WARNING, '');
+
+            try { alert(TEMPLATE_NOT_LOADED_WARNING); } catch (err) {}
+
+            return false;
+        }
+
+        let matched = true;
+
+        selects.forEach(select => {
+            if (!selectExactTemplateOption(select, templateName)) matched = false;
+        });
+
+        if (!matched || selects.some(select => selectedTemplateText(select) !== templateName)) {
+            setReviewNote(TEMPLATE_MISMATCH_WARNING, '');
+
+            try { alert(TEMPLATE_MISMATCH_WARNING); } catch (err) {}
+
+            return false;
+        }
+
+        setTimeout(() => {
+            if (selects.some(select => selectedTemplateText(select) !== templateName)) {
+                setReviewNote(TEMPLATE_MISMATCH_WARNING, '');
+
+                try { alert(TEMPLATE_MISMATCH_WARNING); } catch (err) {}
+
+                return;
+            }
+
+            if (clickButtonByText('Apply Check Templates Update')) {
+                clickYesUpdate();
+            }
+        }, 500);
+
+        return true;
+    }
+
     const OAK_TEMPLATE_WARNING = 'The check template is OAK. Change it to the RCO or ROS template for this course. Review is stopped.';
     const BLANK_TEMPLATE_WARNING = 'The check template is not selected. Select the RCO or ROS template for this course. Review is stopped.';
     const TEMPLATE_NOT_LOADED_WARNING = 'Template not loaded. The current course check template did not appear. Review is stopped.';
@@ -725,10 +831,60 @@
         return courseIdToken(name) || looseLabelKey(name);
     }
 
-    // Visible Check Template dropdowns only. Hidden and unlabeled
-    // dropdowns are older or unrelated and are not a fallback.
+    // Preferred set, same order as the 3.56 Check Template filter:
+    // visible labeled, then any labeled, then visible, then every
+    // ROS_/RCO_/OAK_ dropdown the shadow-aware select scan found.
+    // Requiring both visible and labeled dropped real dropdowns whose
+    // label is not a previous sibling or whose box is still 0x0.
     function currentCourseCandidates(described) {
         return (described || []).filter(item => item && item.visible && item.labeled);
+    }
+
+    function preferredTemplatePool(described) {
+        const all = (described || []).filter(Boolean);
+        const visibleLabeled = currentCourseCandidates(all);
+
+        if (visibleLabeled.length) return visibleLabeled;
+
+        const labeled = all.filter(item => item.labeled);
+
+        if (labeled.length) return labeled;
+
+        const visible = all.filter(item => item.visible);
+
+        if (visible.length) return visible;
+
+        return all;
+    }
+
+    function earliestCourseGroup(groups, keys) {
+        let bestKey = '';
+        let bestOrder = null;
+        let tie = false;
+
+        (keys || []).forEach(key => {
+            const group = groups[key] || [];
+            let order = null;
+
+            group.forEach(item => {
+                if (item.order == null || !Number.isFinite(item.order)) return;
+                if (order == null || item.order < order) order = item.order;
+            });
+
+            if (order == null) return;
+
+            if (bestOrder == null || order < bestOrder) {
+                bestOrder = order;
+                bestKey = key;
+                tie = false;
+            } else if (order === bestOrder) {
+                tie = true;
+            }
+        });
+
+        if (!bestKey || tie) return null;
+
+        return groups[bestKey];
     }
 
     function fractionCourseKeyFromRows(rows) {
@@ -789,8 +945,10 @@
         } else {
             const fractionKey = courseGroupKey(fractionCourseName);
 
-            if (fractionKey && groups[fractionKey] && unlabeled === 0) {
+            if (fractionKey && groups[fractionKey]) {
                 current = groups[fractionKey];
+            } else if (!fractionKey) {
+                current = earliestCourseGroup(groups, keys);
             }
         }
 
@@ -886,14 +1044,22 @@
                     text: selectedTemplateText(select),
                     courseName: findCourseLabelNearSelect(select),
                     visible: isLikelyVisibleSelect(select),
-                    labeled: hasPrecedingCheckTemplateLabel(select)
+                    labeled: hasPrecedingCheckTemplateLabel(select),
+                    order: described.length
                 });
             });
         });
 
-        return assessCurrentCourseTemplates(
-            currentCourseCandidates(described),
+        return chooseCurrentCourseTemplates(
+            described,
             readCurrentFractionCourseName()
+        );
+    }
+
+    function chooseCurrentCourseTemplates(described, fractionCourseName) {
+        return assessCurrentCourseTemplates(
+            preferredTemplatePool(described),
+            fractionCourseName
         );
     }
 
@@ -5083,6 +5249,22 @@
         findFailedUncheckedBoxes()[0]?.click();
     }
 
+    function applyRosStandard() {
+        applyClickedTemplate('ROS_Standard');
+    }
+
+    function applyRosSbrt() {
+        applyClickedTemplate('ROS_SBRT/SRS');
+    }
+
+    function applyRcoStandard() {
+        applyClickedTemplate('RCO_Standard');
+    }
+
+    function applyRcoSbrt() {
+        applyClickedTemplate('RCO_SBRT');
+    }
+
     function startReview() {
         runLocked(() =>
             reviewUntilFail(currentReviewDelayMs(), {
@@ -5121,9 +5303,9 @@
 
     // Keyword labels only. Full behavior:
     // S load the next patient, A approve once,
-    // D open the first FAIL link, F click the first failed unchecked box.
-    // The operator selects RCO or ROS. Review stops when the current
-    // course template is OAK, blank, or not loaded.
+    // D open the first FAIL link, F click the first failed unchecked box,
+    // Q ROS_Standard, W ROS_SBRT/SRS, ⇧Q RCO_Standard, ⇧W RCO_SBRT.
+    // Those four run only when the operator clicks them.
     // R starts Review. Nonstop ON continues past FAIL; OFF stops and
     //   clicks the FAIL link, skipping a FAIL already on the starting
     //   chart. Delay chooses 0 ms or 3000 ms for that wait only.
@@ -5150,6 +5332,32 @@
             name: 'Fix',
             button: 'F',
             run: clickFirstFailedUnchecked
+        },
+        {
+            name: 'ROS Standard',
+            button: 'Q',
+            sitePair: 'ros',
+            run: applyRosStandard
+        },
+        {
+            name: 'ROS SBRT',
+            button: 'W',
+            sitePair: 'ros',
+            sbrt: true,
+            run: applyRosSbrt
+        },
+        {
+            name: 'RCO Standard',
+            button: '⇧Q',
+            sitePair: 'rco',
+            run: applyRcoStandard
+        },
+        {
+            name: 'RCO SBRT',
+            button: '⇧W',
+            sitePair: 'rco',
+            sbrt: true,
+            run: applyRcoSbrt
         },
         {
             name: 'Review',
@@ -5188,6 +5396,8 @@
     // Next | Approve
     // Auto-approve | Review
     // Nonstop | Delay
+    // ROS Standard | ROS SBRT
+    // RCO Standard | RCO SBRT
     // Fail link | Fail box
     // Stop
     function orderedHelpActions() {
@@ -5198,6 +5408,10 @@
             'R',
             'NONSTOP',
             'DELAY',
+            'Q',
+            'W',
+            '⇧Q',
+            '⇧W',
             'D',
             'F',
             'X'
@@ -5878,6 +6092,32 @@
                 background: #04140c;
             }
 
+            #chartcheck-panel .chartcheck-help-row.chartcheck-site-muted .chartcheck-help-name {
+                color: #8d8d8d;
+            }
+
+            #chartcheck-panel .chartcheck-help-row.chartcheck-site-muted .chartcheck-help-btn {
+                color: #9a9a9a;
+                background: #2a2a2a;
+                border-color: #6a6a6a;
+                opacity: 0.85;
+            }
+
+            #chartcheck-panel .chartcheck-help-row.chartcheck-site-muted .chartcheck-help-btn:hover,
+            #chartcheck-panel .chartcheck-help-row.chartcheck-site-muted .chartcheck-help-btn:focus {
+                color: #9a9a9a;
+                background: #2a2a2a;
+            }
+
+            /* 2px yellow box around the ROS/RCO 2x2, sized from the cells. */
+            #chartcheck-panel .chartcheck-site-frame {
+                position: absolute;
+                box-sizing: border-box;
+                pointer-events: none;
+                border: 2px solid rgba(255, 214, 0, 0.7);
+                border-radius: 3px;
+                z-index: 10;
+            }
         `;
 
         (document.head || document.documentElement).appendChild(style);
@@ -5951,6 +6191,77 @@
     // Union of the four ROS/RCO cell rects, in the wrap's coordinate space.
     // Left and right are inset so the 2px vertical borders sit inside the
     // panel content box and are not clipped by the panel edge.
+    function siteFrameBox(wrapRect, cellRects, panelContentRect, inset = 4) {
+        if (!cellRects || cellRects.length === 0) return null;
+
+        let left = Infinity;
+        let top = Infinity;
+        let right = -Infinity;
+        let bottom = -Infinity;
+
+        for (const rect of cellRects) {
+            left = Math.min(left, rect.left);
+            top = Math.min(top, rect.top);
+            right = Math.max(right, rect.right);
+            bottom = Math.max(bottom, rect.bottom);
+        }
+
+        if (panelContentRect) {
+            left = Math.max(left, panelContentRect.left);
+            right = Math.min(right, panelContentRect.right);
+        }
+
+        left += inset;
+        right -= inset;
+
+        const width = right - left;
+        const height = bottom - top;
+
+        if (!(width > 0) || !(height > 0)) return null;
+
+        return {
+            left: left - wrapRect.left,
+            top: top - wrapRect.top,
+            width: width,
+            height: height
+        };
+    }
+
+    function updateSiteFrame() {
+        if (!siteFrame || !helpList || !panel || panelHidden) return;
+
+        const wrap = siteFrame.parentElement;
+
+        if (!wrap) return;
+
+        const panelRect = panel.getBoundingClientRect();
+        const panelContentRect = {
+            left: panelRect.left + panel.clientLeft,
+            right: panelRect.left + panel.clientLeft + panel.clientWidth,
+            top: panelRect.top + panel.clientTop,
+            bottom: panelRect.top + panel.clientTop + panel.clientHeight
+        };
+
+        const cells = helpList.querySelectorAll('.chartcheck-site-template');
+        const box = siteFrameBox(
+            wrap.getBoundingClientRect(),
+            Array.from(cells, cell => cell.getBoundingClientRect()),
+            panelContentRect
+        );
+
+        if (!box) return;
+
+        const key = box.left + ',' + box.top + ',' + box.width + ',' + box.height;
+
+        if (key === lastSiteFrameKey) return;
+
+        lastSiteFrameKey = key;
+        siteFrame.style.left = box.left + 'px';
+        siteFrame.style.top = box.top + 'px';
+        siteFrame.style.width = box.width + 'px';
+        siteFrame.style.height = box.height + 'px';
+    }
+
     function createOverlay() {
         if (panel || !document.body) return;
 
@@ -6001,6 +6312,15 @@
             const row = document.createElement('div');
             row.className = 'chartcheck-help-row';
 
+            if (action.sitePair) {
+                row.dataset.sitePair = action.sitePair;
+                row.classList.add('chartcheck-site-template');
+            }
+
+            if (action.sbrt) {
+                row.dataset.sbrt = '1';
+            }
+
             const name = document.createElement('div');
             name.className = 'chartcheck-help-name';
             name.textContent = action.name;
@@ -6044,6 +6364,14 @@
             button.addEventListener('click', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
+
+                if (
+                    action.sitePair
+                    && isTemplateHotkeyMuted(action.sitePair, !!action.sbrt)
+                ) {
+                    return;
+                }
+
                 action.run();
             });
 
@@ -6052,7 +6380,11 @@
             list.appendChild(row);
         });
 
+        siteFrame = document.createElement('div');
+        siteFrame.className = 'chartcheck-site-frame';
+        siteFrame.setAttribute('aria-hidden', 'true');
         wrap.appendChild(list);
+        wrap.appendChild(siteFrame);
 
         const status = document.createElement('div');
         status.className = 'chartcheck-status';
@@ -6085,9 +6417,12 @@
             if (panelHidden) dockMinimizedPanel();
             if (typeof syncDomCopyButtonPosition === 'function') syncDomCopyButtonPosition();
         });
+        window.addEventListener('resize', updateSiteFrame);
+        list.addEventListener('scroll', updateSiteFrame);
         updateOverlay();
         refreshReviewSwitchLabels();
         refreshPatientSiteGray();
+        requestAnimationFrame(updateSiteFrame);
     }
 
     function ensureOverlay() {
@@ -6099,6 +6434,17 @@
     function applyPatientSiteGray(site) {
         lastAppliedSite = site;
         if (panel) panel.dataset.patientSite = site;
+        if (!helpList) return;
+
+        const totalFractions = readTemplateGrayFractions();
+
+        helpList.querySelectorAll('.chartcheck-help-row').forEach(row => {
+            const pair = row.dataset.sitePair || '';
+            const isSbrt = row.dataset.sbrt === '1';
+            const mute = isSiteTemplateMuted(site, totalFractions, pair, isSbrt);
+
+            row.classList.toggle('chartcheck-site-muted', mute);
+        });
     }
 
     let applyingSiteGray = false;
@@ -6156,6 +6502,7 @@
             }
 
             maybeAutoCopyPatientMrn();
+            updateSiteFrame();
             pageScanDirty = false;
         } finally {
             applyingSiteGray = false;
@@ -6226,6 +6573,7 @@
         }
 
         refreshPatientSiteGray();
+        requestAnimationFrame(updateSiteFrame);
         requestAnimationFrame(() => {
             if (typeof syncDomCopyButtonPosition === 'function') syncDomCopyButtonPosition();
         });

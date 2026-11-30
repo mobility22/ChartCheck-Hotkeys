@@ -10,11 +10,11 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.59', /@version\s+3\.59\b/.test(src));
-ok('no leftover 3.58', !/\b3\.58\b/.test(src));
+ok('@version 3.60', /@version\s+3\.60\b/.test(src));
+ok('no leftover 3.59', !/\b3\.59\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('v3.52 gray-out cache is unchanged', src.includes('function cachedGrayFractions(') && src.includes('function grayFractionPageSignature(') && src.includes('SITE_GRAY_MUTATION_DEBOUNCE_MS = 300'));
-ok('applyPatientSiteGray no longer reads fraction totals', !/function applyPatientSiteGray\([\s\S]*?readTemplateGrayFractions\(\)/.test(src));
+ok('applyPatientSiteGray still uses readTemplateGrayFractions', /function applyPatientSiteGray\([\s\S]*?const totalFractions = readTemplateGrayFractions\(\);/.test(src));
 ok('all fraction pair totals are collected, not just the last', src.includes('function parseAllFractionPairTotals(') && /function parseFractionPairTotal\([\s\S]*?parseAllFractionPairTotals\(text\)/.test(src));
 ok('joined fraction cells keep every N / M total', /function readAllFractionTotalsFromCells\([\s\S]*?parseAllFractionPairTotals\(row\.join\(' '\)\)/.test(src));
 ok('overview tables expand colspan so Rx/Plan values line up', src.includes('function tableRowCellSlots(') && src.includes('function cellColSpan(') && src.includes('function headerSlotSameCell('));

@@ -20,8 +20,8 @@ function extract(label, start, end) {
     return src.slice(a, b);
 }
 
-ok('@version 3.59', /@version\s+3\.59\b/.test(src));
-ok('no leftover 3.58', !/\b3\.58\b/.test(src));
+ok('@version 3.60', /@version\s+3\.60\b/.test(src));
+ok('no leftover 3.59', !/\b3\.59\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('loaded log uses SCRIPT_VERSION', src.includes('ChartCheck Hotkeys v${SCRIPT_VERSION} Loaded') || src.includes('ChartCheck Hotkeys v${SCRIPT_VERSION}'));
 ok('grants GM_getValue', /@grant\s+GM_getValue/.test(src));
@@ -70,9 +70,9 @@ ok('localStorage is only used for the opt-in cc_debug_gray flag', (() => {
 ok('loads persisted counts at init', /\/\/ Init[\s\S]*loadSiteCounts\(\);[\s\S]*window\.addEventListener\('load'/.test(src));
 
 const buttonOrder = extract('buttonOrder', '        const buttonOrder = [', '        ];');
-ok('Q/W template buttons are not in the grid', !/'Q'/.test(buttonOrder) && !/'W'/.test(buttonOrder) && !/'⇧Q'/.test(buttonOrder) && !/'⇧W'/.test(buttonOrder));
-ok('remaining grid order is unchanged', /'S',\s*'A',\s*'⌃⇧R',\s*'R',\s*'NONSTOP',\s*'DELAY',\s*'D',\s*'F',\s*'X'/.test(buttonOrder));
-ok('yellow site frame is gone', !src.includes('chartcheck-site-frame') && !src.includes('function siteFrameBox(') && !src.includes('function updateSiteFrame('));
+ok('ROS/RCO four items are buttons 7-10', /'Q',\s*'W',\s*'⇧Q',\s*'⇧W'/.test(buttonOrder));
+ok('grid keeps Q and W between Delay and Fail', /'NONSTOP',\s*'DELAY',\s*'Q',\s*'W',\s*'⇧Q',\s*'⇧W',\s*'D',\s*'F',\s*'X'/.test(buttonOrder));
+ok('yellow site frame is restored', src.includes('chartcheck-site-frame') && src.includes('function siteFrameBox(') && src.includes('function updateSiteFrame('));
 
 // Persist, accumulate, and reset with a mocked GM store.
 const start = src.indexOf('    const SITE_COUNT_KEYS = {');

@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.59', /@version\s+3\.59\b/.test(src));
-ok('no leftover 3.58', !/\b3\.58\b/.test(src));
+ok('@version 3.60', /@version\s+3\.60\b/.test(src));
+ok('no leftover 3.59', !/\b3\.59\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
 ok('v3.34 debug status names stay gone', !src.includes('chartcheck-template-status') && !src.includes('templateStatus') && !src.includes('updateTemplateStatusLine') && !src.includes('formatTemplateStatus') && !src.includes('siteStatusCode'));
@@ -20,7 +20,7 @@ ok('ambiguous stop uses the stated panel message', src.includes("'Template neede
 ok('unknown site or fx has a stop message', src.includes("'Template needed'"));
 ok('Review loop checks the template before FAIL checks', /while \(autoReviewActive\) \{[\s\S]*ensureReviewTemplates\(\)[\s\S]*haltReviewIfOakTemplate\(\)[\s\S]*findFailLinks\(\)/.test(src));
 ok('no automatic template dropdown writer remains', !src.includes('function setTemplate(') && !src.includes('function assignTemplateToSelects(') && !src.includes('function applyTemplateAndWait(') && !src.includes('function applyTemplateOption('));
-ok('review does not assign a template to unfilled dropdowns', !src.includes('decision.unfilledIndexes') && !src.includes('Apply Check Templates Update'));
+ok('review does not assign a template to unfilled dropdowns', !src.includes('decision.unfilledIndexes') && !/function ensureReviewTemplates\([\s\S]*?Apply Check Templates Update/.test(src));
 
 const start = src.indexOf('    function templateReviewDecision(');
 const end = src.indexOf('    function checksNeedTemplatePrompt(');
