@@ -26,8 +26,8 @@ const approveSrc = sliceFn(
     '    // ============================================================\n    // Actions'
 );
 
-ok('@version 3.65', /@version\s+3\.65\b/.test(src));
-ok('no leftover 3.64', !/\b3\.64\b/.test(src));
+ok('@version 3.66', /@version\s+3\.66\b/.test(src));
+ok('no leftover 3.65', !/\b3\.65\b/.test(src));
 ok('review counts the chart once, before OAK and before leaving it', (() => {
     const countAt = reviewSrc.indexOf('recordReviewedChart(');
     const oakAt = reviewSrc.indexOf('haltReviewIfOakTemplate(');
@@ -85,6 +85,7 @@ function fresh(extra) {
 
 const approvePrelude = `let autoReviewActive=false,autoReviewMode='',autoReviewCount=0;
 const updateOverlay=()=>{};
+const setReviewNote=()=>{};
 const waitForInitialPatientData=async()=>({id:S.idx});
 const sleep=async()=>{};
 const findFailLinks=()=>S.fails[S.idx]?[{click:()=>S.cf.push(S.idx)}]:[];

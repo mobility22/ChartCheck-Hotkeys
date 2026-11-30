@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.65
+// @version      3.66
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -3543,7 +3543,10 @@
             return 'stop';
         }
 
-        if (!selects.length) return 'stop';
+        if (!selects.length) {
+            setReviewNote('Stopped: template not ready', '');
+            return 'stop';
+        }
 
         const plans = selects.map(select => describeTemplateSelect(select, scan));
         const overviews = mergeOverviewPlanRows(scan.overviews, findOverviewPlanRecords());
@@ -5254,6 +5257,25 @@
     // Auto Review
     // ============================================================
 
+    function unexpectedStopNote(err) {
+        let text = '';
+
+        try {
+            if (err && err.message) text = String(err.message);
+            else if (err && err.name) text = String(err.name);
+        } catch (ignore) {
+            text = '';
+        }
+
+        text = text.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, '');
+        text = text.replace(/\b[\w.-]*\d[\w.-]*\b/g, '');
+        text = text.replace(/\s+/g, ' ').trim().slice(0, 80);
+
+        if (!text) text = 'unknown';
+
+        return 'Stopped: unexpected error: ' + text;
+    }
+
     async function reviewUntilFail(delay = 0, options = {}) {
         if (autoReviewActive) {
             return;
@@ -5280,7 +5302,13 @@
         try {
             const initialPatient = await waitForInitialPatientData();
 
-            if (!autoReviewActive || !initialPatient) {
+            if (!autoReviewActive) {
+                setReviewNote('Stopped: stop button', '');
+                return;
+            }
+
+            if (!initialPatient) {
+                setReviewNote('Stopped: current patient did not load after 5 s', '');
                 return;
             }
 
@@ -5291,7 +5319,10 @@
 
                 if (delayNow > 0) {
                     await sleep(delayNow);
-                    if (!autoReviewActive) break;
+                    if (!autoReviewActive) {
+                        setReviewNote('Stopped: stop button', '');
+                        break;
+                    }
                 }
 
                 const reviewedSite = detectPatientSite();
@@ -5302,7 +5333,10 @@
 
                 const templateReady = await ensureReviewTemplates();
 
-                if (!autoReviewActive) break;
+                if (!autoReviewActive) {
+                    setReviewNote('Stopped: stop button', '');
+                    break;
+                }
                 if (templateReady !== 'ok') break;
 
                 const continueOnFail = currentNonstop();
@@ -5316,12 +5350,16 @@
                 if (fail && skipThisFail && !continueOnFail) {
                     console.log('Review resuming past the FAIL on the starting chart');
                 } else if (fail) {
-                    if (!autoReviewActive) break;
+                    if (!autoReviewActive) {
+                        setReviewNote('Stopped: stop button', '');
+                        break;
+                    }
 
                     if (!continueOnFail) {
                         console.log(
                             `Auto Review stopped: FAIL found after ${autoReviewCount} charts`
                         );
+                        setReviewNote('Stopped: FAIL found on chart ' + autoReviewCount, '');
 
                         fail.click();
                         break;
@@ -5334,15 +5372,27 @@
 
                 const beforePatient = getCurrentPatientIdentity();
 
-                if (!autoReviewActive) break;
+                if (!autoReviewActive) {
+                    setReviewNote('Stopped: stop button', '');
+                    break;
+                }
                 if (!loadNextPatient(true)) {
+                    setReviewNote('Finished: reached end of list', '');
                     break;
                 }
 
                 const nextPatient = await waitForPatientIdentityChange(beforePatient);
 
-                if (!autoReviewActive) break;
-                if (!nextPatient || !patientChanged(beforePatient, nextPatient)) {
+                if (!autoReviewActive) {
+                    setReviewNote('Stopped: stop button', '');
+                    break;
+                }
+                if (!nextPatient) {
+                    setReviewNote('Stopped: next patient did not load after 5 s', '');
+                    break;
+                }
+                if (!patientChanged(beforePatient, nextPatient)) {
+                    setReviewNote('Stopped: same patient after next', '');
                     break;
                 }
 
@@ -5358,10 +5408,13 @@
                         console.log(
                             `${label} stopped: queue exhausted after ${autoReviewCount} charts`
                         );
+                        setReviewNote('Stopped: approve queue check failed on chart ' + autoReviewCount, '');
                         break;
                     }
                 }
             }
+        } catch (err) {
+            setReviewNote(unexpectedStopNote(err), '');
         } finally {
             autoReviewActive = false;
             autoReviewMode = 'Review';
@@ -5382,7 +5435,13 @@
         try {
             const initialPatient = await waitForInitialPatientData();
 
-            if (!autoReviewActive || !initialPatient) {
+            if (!autoReviewActive) {
+                setReviewNote('Stopped: stop button', '');
+                return;
+            }
+
+            if (!initialPatient) {
+                setReviewNote('Stopped: current patient did not load after 5 s', '');
                 return;
             }
 
@@ -5391,7 +5450,10 @@
             while (autoReviewActive) {
                 if (delay > 0) {
                     await sleep(delay);
-                    if (!autoReviewActive) break;
+                    if (!autoReviewActive) {
+                        setReviewNote('Stopped: stop button', '');
+                        break;
+                    }
                 }
 
                 const reviewedSite = detectPatientSite();
@@ -5403,11 +5465,15 @@
                 const fail = findFailLinks()[0];
 
                 if (fail) {
-                    if (!autoReviewActive) break;
+                    if (!autoReviewActive) {
+                        setReviewNote('Stopped: stop button', '');
+                        break;
+                    }
 
                     console.log(
                         `Auto Approve stopped: FAIL found after ${autoReviewCount} charts`
                     );
+                    setReviewNote('Stopped: FAIL found on chart ' + autoReviewCount, '');
 
                     fail.click();
                     break;
@@ -5417,28 +5483,53 @@
                     b => b.textContent.trim() === 'Approve and Load Next'
                 );
 
-                if (!approveBtn || approveBtn.disabled) {
+                if (!approveBtn) {
                     console.log(
                         `Auto Approve stopped: queue exhausted after ${autoReviewCount} charts`
                     );
+                    setReviewNote('Stopped: Approve and Load Next button not found', '');
+                    break;
+                }
+
+                if (approveBtn.disabled) {
+                    console.log(
+                        `Auto Approve stopped: queue exhausted after ${autoReviewCount} charts`
+                    );
+                    setReviewNote('Finished: reached end of list', '');
                     break;
                 }
 
                 const beforePatient = getCurrentPatientIdentity();
 
-                if (!autoReviewActive) break;
+                if (!autoReviewActive) {
+                    setReviewNote('Stopped: stop button', '');
+                    break;
+                }
                 approveBtn.click();
 
                 const nextPatient = await waitForPatientIdentityChange(beforePatient);
 
-                if (!autoReviewActive) break;
-                if (!nextPatient || !patientChanged(beforePatient, nextPatient)) {
+                if (!autoReviewActive) {
+                    setReviewNote('Stopped: stop button', '');
+                    break;
+                }
+                if (!nextPatient) {
                     console.log(
                         `Auto Approve stopped: patient unchanged after ${autoReviewCount} charts`
                     );
+                    setReviewNote('Stopped: next patient did not load after 5 s', '');
+                    break;
+                }
+                if (!patientChanged(beforePatient, nextPatient)) {
+                    console.log(
+                        `Auto Approve stopped: patient unchanged after ${autoReviewCount} charts`
+                    );
+                    setReviewNote('Stopped: same patient after approve', '');
                     break;
                 }
             }
+        } catch (err) {
+            setReviewNote(unexpectedStopNote(err), '');
         } finally {
             autoReviewActive = false;
             autoReviewMode = 'Review';
@@ -5512,6 +5603,7 @@
         }
 
         if (!confirm('Start auto-approve? This will repeatedly click Approve and Load Next. Click Stop to end the run.')) {
+            setReviewNote('Stopped: auto-approve cancelled', '');
             return;
         }
 
