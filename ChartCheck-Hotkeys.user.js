@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.64
+// @version      3.65
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -311,11 +311,14 @@
         console.log('counters reset');
     }
 
-    // autoReviewCount stays the per-run total, including charts whose
-    // center line is neither Roseville nor Rancho. Those unknown charts
-    // are not added to either site count. The run total is what the
-    // every-fifth queue check and the stop logs already use. Site
-    // counts accumulate until the panel reset control is clicked.
+    // Called once when a review or auto-approve pass reaches a chart,
+    // before the OAK, FAIL, and end-of-list checks. The chart on screen
+    // is included. Moving to the next chart does not count it again.
+    // autoReviewCount is the per-run total, including a center line that
+    // is neither Roseville nor Rancho. Those unknown charts are not added
+    // to either panel count. The run total is what the every-fifth queue
+    // check and the stop logs use. Site counts accumulate until the panel
+    // reset, or until a run starts on the first patient in the list.
     function recordReviewedChart(site) {
         autoReviewCount++;
 
@@ -5291,6 +5294,10 @@
                     if (!autoReviewActive) break;
                 }
 
+                const reviewedSite = detectPatientSite();
+                recordReviewedChart(reviewedSite);
+                updateOverlay();
+
                 if (await haltReviewIfOakTemplate()) break;
 
                 const templateReady = await ensureReviewTemplates();
@@ -5326,7 +5333,6 @@
                 }
 
                 const beforePatient = getCurrentPatientIdentity();
-                const reviewedSite = detectPatientSite();
 
                 if (!autoReviewActive) break;
                 if (!loadNextPatient(true)) {
@@ -5339,9 +5345,6 @@
                 if (!nextPatient || !patientChanged(beforePatient, nextPatient)) {
                     break;
                 }
-
-                recordReviewedChart(reviewedSite);
-                updateOverlay();
 
                 if (
                     autoReviewCount > 0 &&
@@ -5391,6 +5394,10 @@
                     if (!autoReviewActive) break;
                 }
 
+                const reviewedSite = detectPatientSite();
+                recordReviewedChart(reviewedSite);
+                updateOverlay();
+
                 if (await haltReviewIfOakTemplate()) break;
 
                 const fail = findFailLinks()[0];
@@ -5418,13 +5425,9 @@
                 }
 
                 const beforePatient = getCurrentPatientIdentity();
-                const reviewedSite = detectPatientSite();
 
                 if (!autoReviewActive) break;
                 approveBtn.click();
-
-                recordReviewedChart(reviewedSite);
-                updateOverlay();
 
                 const nextPatient = await waitForPatientIdentityChange(beforePatient);
 

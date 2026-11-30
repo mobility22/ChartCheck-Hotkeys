@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.64', /@version\s+3\.64\b/.test(src));
-ok('no leftover 3.63', !/\b3\.63\b/.test(src));
+ok('@version 3.65', /@version\s+3\.65\b/.test(src));
+ok('no leftover 3.64', !/\b3\.64\b/.test(src));
 ok('manual apply re-reads after the page settles and after Yes, update', /async function applyClickedTemplate\([\s\S]*?await sleep\(TEMPLATE_SETTLE_MS\);[\s\S]*?currentTemplateTexts\(\)[\s\S]*?Apply Check Templates Update[\s\S]*?await clickYesUpdate\(\);[\s\S]*?await sleep\(TEMPLATE_SETTLE_MS\);[\s\S]*?currentTemplateTexts\(\)/.test(src));
 ok('selection never assigns select.value', !src.split('\n').some(line => /select\.value\s*=(?!=)/.test(line)));
 
