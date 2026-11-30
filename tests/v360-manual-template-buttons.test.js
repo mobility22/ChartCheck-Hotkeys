@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.61', /@version\s+3\.61\b/.test(src));
-ok('no leftover 3.60', !/\b3\.60\b/.test(src));
+ok('@version 3.62', /@version\s+3\.62\b/.test(src));
+ok('no leftover 3.61', !/\b3\.61\b/.test(src));
 ok('Q selects ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('W selects ROS_SBRT/SRS', /function applyRosSbrt\(\) \{\s*applyClickedTemplate\('ROS_SBRT\/SRS'\);/.test(src));
 ok('Shift+Q selects RCO_Standard', /function applyRcoStandard\(\) \{\s*applyClickedTemplate\('RCO_Standard'\);/.test(src));
@@ -42,6 +42,7 @@ const helpers = new Function(
     + fn('courseIdToken')
     + fn('isValidSiteTemplate')
     + fn('isOakTemplateDefault')
+    + fn('templateFamily')
     + fn('selectedTemplateText')
     + fn('templateIntent')
     + fn('optionTextOf')
