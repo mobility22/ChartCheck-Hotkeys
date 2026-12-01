@@ -23,10 +23,15 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.67', /@version\s+3\.67\b/.test(src));
-ok('no leftover 3.66', !/\b3\.66\b/.test(src));
-ok('manual apply reads at 0s, 1s, and 3s and awaits Yes, update', /async function applyClickedTemplate\([\s\S]*?currentTemplateTexts\(\)[\s\S]*?await sleep\(TEMPLATE_READ_MS\);[\s\S]*?currentTemplateTexts\(\)[\s\S]*?clickApplyUpdate\(\)[\s\S]*?await clickYesUpdate\(\)[\s\S]*?await sleep\(TEMPLATE_PERSIST_MS\);[\s\S]*?currentTemplateTexts\(\)/.test(src));
-ok('selection never assigns select.value', !src.split('\n').some(line => /select\.value\s*=(?!=)/.test(line)));
+ok('@version 3.68', /@version\s+3\.68\b/.test(src));
+ok('no leftover 3.67', !/\b3\.67\b/.test(src));
+ok('manual apply watches the save and reads each current-course dropdown', /async function applyClickedTemplate\([\s\S]*?createSaveWatcher\(\)[\s\S]*?currentTemplateRows\(\)[\s\S]*?clickApplyUpdate\(\)[\s\S]*?clickYesUpdate\(\)[\s\S]*?formatSaveReport\(watcher\.writes\(\)\)/.test(src));
+ok('manual selection leaves select.value to the retry', (() => {
+    const start = src.indexOf('function writeTemplateOption(');
+    const end = src.indexOf('function optionValueIsUnique(');
+    const robust = src.indexOf('function writeTemplateOptionRobust(');
+    return start >= 0 && end > start && robust > end && !/select\.value\s*=/.test(src.slice(start, end)) && /optionValueIsUnique\(select, index\)/.test(src.slice(robust, robust + 600));
+})());
 
 const helpers = new Function(
     fn('normalizeText')

@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.67
+// @version      3.68
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -722,23 +722,86 @@
     }
 
     function clickButtonByText(text) {
-        const btn = findButtons().find(
-            button => button.textContent.trim() === text
-        );
+        const btn = findActionButton(text);
 
-        if (!btn || btn.disabled) return false;
+        if (!btn) return false;
 
-        btn.click();
+        return pressControl(btn);
+    }
+
+    function findActionButton(label) {
+        const wanted = normalizeText(label);
+        const matches = findButtons().filter(button => (
+            button && !button.disabled && normalizeText(button.textContent) === wanted
+        ));
+        const visible = matches.filter(isControlVisible);
+        const list = visible.length ? visible : matches;
+
+        return list.length ? list[list.length - 1] : null;
+    }
+
+    function isControlVisible(el) {
+        if (!el || el.disabled) return false;
+        if (el.hidden) return false;
+        if (el.getAttribute && (el.getAttribute('hidden') != null || el.getAttribute('aria-hidden') === 'true')) {
+            return false;
+        }
+        if (typeof el.getBoundingClientRect === 'function') {
+            try {
+                const rect = el.getBoundingClientRect();
+
+                if (rect && (rect.width === 0 || rect.height === 0)) return false;
+            } catch (err) {}
+        }
+
+        return true;
+    }
+
+    // A script cannot make a trusted click. Send the same mouse sequence
+    // the page's handler is likely to listen for, then call click().
+    function pressControl(el) {
+        if (!el || el.disabled) return false;
+
+        const view = (el.ownerDocument && el.ownerDocument.defaultView)
+            || (typeof window !== 'undefined' ? window : null);
+        const types = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
+
+        types.forEach(type => {
+            const Ctor = type.indexOf('pointer') === 0 && typeof PointerEvent === 'function'
+                ? PointerEvent
+                : (typeof MouseEvent === 'function' ? MouseEvent : null);
+
+            if (typeof Ctor !== 'function' || typeof el.dispatchEvent !== 'function') return;
+
+            try {
+                el.dispatchEvent(new Ctor(type, {
+                    bubbles: true,
+                    cancelable: true,
+                    composed: true,
+                    view: view
+                }));
+            } catch (err) {
+                try {
+                    el.dispatchEvent(new Ctor(type, {
+                        bubbles: true,
+                        cancelable: true,
+                        composed: true
+                    }));
+                } catch (err2) {}
+            }
+        });
+
+        if (typeof el.click === 'function') el.click();
+
         return true;
     }
 
     function clickYesUpdate() {
         return new Promise(resolve => {
             const timer = setInterval(() => {
-                const yes = findElementByText('Yes, update');
+                const yes = findActionButton('Yes, update');
 
-                if (yes) {
-                    yes.click();
+                if (yes && pressControl(yes)) {
                     clearInterval(timer);
                     clearTimeout(stop);
                     resolve(true);
@@ -758,6 +821,7 @@
     const TEMPLATE_UNVERIFIED_WARNING = 'Template needed / cannot verify template';
     const TEMPLATE_READ_MS = 1000;
     const TEMPLATE_PERSIST_MS = 3000;
+    const TEMPLATE_SAVE_WAIT_MS = 5000;
 
     function templateIntent(templateName) {
         const name = String(templateName || '');
@@ -888,6 +952,37 @@
         return selectedTemplateText(select);
     }
 
+    function optionValueIsUnique(select, index) {
+        const option = select && select.options && select.options[index];
+        const value = option && option.value != null ? String(option.value) : '';
+
+        if (!value) return false;
+
+        let count = 0;
+
+        Array.from(select.options).forEach(item => {
+            if (item && String(item.value || '') === value) count++;
+        });
+
+        return count === 1;
+    }
+
+    // Second attempt only. A blank or duplicated value would select OAK.
+    function writeTemplateOptionRobust(select, index) {
+        const written = writeTemplateOption(select, index);
+
+        if (optionValueIsUnique(select, index)) {
+            select.value = select.options[index].value;
+            fireSelectEvent(select, 'input');
+            fireSelectEvent(select, 'change');
+        }
+
+        fireSelectEvent(select, 'blur');
+        if (typeof select.blur === 'function') select.blur();
+
+        return written;
+    }
+
     function selectExactTemplateOption(select, templateName) {
         const pick = findTemplateOption(select, templateName);
 
@@ -898,11 +993,18 @@
         return written === pick.text && optionMatchesIntent(written, templateIntent(templateName));
     }
 
-    function currentTemplateTexts() {
+    function currentTemplateRows() {
         const assessment = readCurrentCourseAssessment();
         const current = assessment && assessment.current ? assessment.current : [];
 
-        return current.map(item => (item && item.text) || selectedTemplateText(item && item.select));
+        return current.map(item => ({
+            text: (item && item.text) || selectedTemplateText(item && item.select),
+            course: item && item.courseName
+        }));
+    }
+
+    function currentTemplateTexts() {
+        return currentTemplateRows().map(row => row.text);
     }
 
     function textsMatchIntent(texts, templateName) {
@@ -919,13 +1021,292 @@
         return list.length ? list.join(', ') : 'blank';
     }
 
-    function templateSaveDiagnostic(setText, at0, at1, at3, applied, yes) {
-        return 'Set ' + (normalizeText(setText) || 'blank')
-            + '. Read 0s ' + joinTemplateTexts(at0)
-            + ', 1s ' + joinTemplateTexts(at1)
-            + ', 3s ' + joinTemplateTexts(at3)
+    function courseNoteLabel(name) {
+        const serial = courseSerial(name);
+
+        if (serial != null) return 'C' + serial;
+
+        return 'course ?';
+    }
+
+    function formatCourseReadings(rows) {
+        const list = rows || [];
+
+        if (!list.length) return 'blank';
+
+        const seen = {};
+
+        return list.map(row => {
+            const course = courseNoteLabel(row && (row.course != null ? row.course : row.courseName));
+
+            seen[course] = (seen[course] || 0) + 1;
+
+            return course + ' #' + seen[course] + ' ' + (normalizeText(row && row.text) || 'blank');
+        }).join('; ');
+    }
+
+    function templateSaveDiagnostic(setRows, at0, at1, at3, applied, yes, saveReport, savedRead, attempt) {
+        return 'Set ' + formatCourseReadings(setRows)
+            + '. Read 0s ' + formatCourseReadings(at0)
+            + ', 1s ' + formatCourseReadings(at1)
+            + ', 3s ' + formatCourseReadings(at3)
             + '. Apply ' + (applied ? 'clicked' : 'not clicked')
-            + '. Yes ' + (yes ? 'clicked' : 'not clicked') + '.';
+            + '. Yes ' + (yes ? 'clicked' : 'not clicked')
+            + '. ' + (saveReport || 'No save request was sent')
+            + (savedRead ? '. Saved read: ' + savedRead : '')
+            + (attempt > 1 ? '. Attempt ' + attempt : '')
+            + '.';
+    }
+
+    function safeRequestPath(url) {
+        let raw = String(url || '');
+
+        try {
+            if (typeof URL === 'function') {
+                raw = new URL(raw, 'https://chart.local').pathname || '';
+            }
+        } catch (err) {
+            raw = String(url || '');
+        }
+
+        raw = raw.split('?')[0].split('#')[0];
+        raw = raw.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ':id');
+
+        const parts = raw.split('/').map(seg => {
+            if (!seg) return seg;
+            if (/\d/.test(seg) || seg.length > 32 || seg.indexOf('@') >= 0) return ':id';
+
+            return seg;
+        });
+        let path = parts.join('/');
+
+        if (!path) path = '/';
+        if (path.charAt(0) !== '/') path = '/' + path;
+        if (path.length > 80) path = path.slice(0, 80);
+
+        return path;
+    }
+
+    function formatSaveReport(records) {
+        const writes = (records || []).filter(item => (
+            item && String(item.method || '').toUpperCase() !== 'GET'
+        ));
+
+        if (!writes.length) return 'No save request was sent';
+
+        return writes.slice(0, 3).map(item => {
+            const method = String(item.method || 'POST').toUpperCase();
+            const path = safeRequestPath(item.path || '/');
+
+            if (!item.done) return 'Save sent: ' + method + ' ' + path + ' pending';
+
+            const status = Number(item.status) || 0;
+
+            if (status >= 400 || status === 0) {
+                return 'Save failed: ' + method + ' ' + path + ' ' + (status || 'error');
+            }
+
+            return 'Save sent: ' + method + ' ' + path + ' ' + status
+                + ' in ' + (Number(item.ms) / 1000).toFixed(1) + ' s';
+        }).join('; ');
+    }
+
+    function savedTemplateToken(text) {
+        const value = String(text || '');
+        const oak = /(?:^|[^A-Za-z])OAK(?:[^A-Za-z]|$)/i.test(value);
+        const ros = /(?:^|[^A-Za-z])ROS(?:[^A-Za-z]|$)/i.test(value);
+        const rco = /(?:^|[^A-Za-z])RCO(?:[^A-Za-z]|$)/i.test(value);
+
+        if (oak && !ros && !rco) return 'OAK';
+        if (ros && !oak && !rco) return 'ROS';
+        if (rco && !oak && !ros) return 'RCO';
+        if ((ros || rco) && oak) return 'mixed';
+
+        return '';
+    }
+
+    function createSaveWatcher(target) {
+        const root = target || (typeof window !== 'undefined' ? window : null);
+        const records = [];
+        let restore = null;
+        let originalFetch = null;
+
+        function remember(method, url) {
+            const upper = String(method || 'GET').toUpperCase();
+            const item = {
+                method: upper,
+                path: safeRequestPath(url),
+                url: String(url || ''),
+                status: 0,
+                ms: 0,
+                done: upper === 'WS' || upper === 'FORM',
+                started: Date.now()
+            };
+
+            records.push(item);
+            return item;
+        }
+
+        function install() {
+            if (!root || restore) return;
+
+            originalFetch = root.fetch;
+            const XHR = root.XMLHttpRequest;
+            const originalOpen = XHR && XHR.prototype && XHR.prototype.open;
+            const originalSend = XHR && XHR.prototype && XHR.prototype.send;
+            const Form = root.HTMLFormElement;
+            const originalSubmit = Form && Form.prototype && Form.prototype.submit;
+            const OriginalSocket = root.WebSocket;
+
+            if (typeof originalFetch === 'function') {
+                root.fetch = function (input, init) {
+                    const method = (init && init.method) || (input && input.method) || 'GET';
+                    const url = typeof input === 'string' ? input : (input && input.url) || '';
+                    const started = Date.now();
+                    const item = remember(method, url);
+
+                    return originalFetch.apply(this, arguments).then(response => {
+                        item.status = response && response.status || 0;
+                        item.ms = Date.now() - started;
+                        item.done = true;
+                        return response;
+                    }, err => {
+                        item.status = 0;
+                        item.ms = Date.now() - started;
+                        item.done = true;
+                        throw err;
+                    });
+                };
+            }
+
+            if (originalOpen && originalSend) {
+                XHR.prototype.open = function (method, url) {
+                    this.__chartcheckSave = { method: method, url: url };
+                    return originalOpen.apply(this, arguments);
+                };
+                XHR.prototype.send = function () {
+                    const info = this.__chartcheckSave || {};
+                    const started = Date.now();
+                    const item = remember(info.method, info.url);
+
+                    this.addEventListener('loadend', () => {
+                        item.status = this.status || 0;
+                        item.ms = Date.now() - started;
+                        item.done = true;
+                    });
+                    return originalSend.apply(this, arguments);
+                };
+            }
+
+            if (originalSubmit) {
+                Form.prototype.submit = function () {
+                    const item = remember(this.method || 'FORM', this.action || '');
+
+                    item.done = true;
+                    return originalSubmit.apply(this, arguments);
+                };
+            }
+
+            if (typeof OriginalSocket === 'function') {
+                const Wrapped = function (url, protocols) {
+                    const socket = protocols === undefined
+                        ? new OriginalSocket(url)
+                        : new OriginalSocket(url, protocols);
+                    const originalSocketSend = socket.send;
+
+                    socket.send = function () {
+                        const item = remember('WS', url);
+
+                        item.status = 200;
+                        item.done = true;
+                        return originalSocketSend.apply(this, arguments);
+                    };
+                    return socket;
+                };
+
+                Wrapped.prototype = OriginalSocket.prototype;
+                Wrapped.CONNECTING = OriginalSocket.CONNECTING;
+                Wrapped.OPEN = OriginalSocket.OPEN;
+                Wrapped.CLOSING = OriginalSocket.CLOSING;
+                Wrapped.CLOSED = OriginalSocket.CLOSED;
+                root.WebSocket = Wrapped;
+            }
+
+            restore = function () {
+                if (typeof originalFetch === 'function') root.fetch = originalFetch;
+                if (originalOpen) XHR.prototype.open = originalOpen;
+                if (originalSend) XHR.prototype.send = originalSend;
+                if (originalSubmit) Form.prototype.submit = originalSubmit;
+                if (typeof OriginalSocket === 'function') root.WebSocket = OriginalSocket;
+                restore = null;
+            };
+        }
+
+        function writes() {
+            return records.filter(item => item.method !== 'GET');
+        }
+
+        function gets() {
+            return records.filter(item => item.method === 'GET');
+        }
+
+        function pending() {
+            return records.some(item => !item.done);
+        }
+
+        async function fetchSaved(url) {
+            if (typeof originalFetch !== 'function') return '';
+
+            const response = await originalFetch(url, { credentials: 'include' });
+
+            if (!response || typeof response.text !== 'function') return '';
+
+            return response.text();
+        }
+
+        return {
+            install: install,
+            restore: function () {
+                if (restore) restore();
+            },
+            writes: writes,
+            gets: gets,
+            pending: pending,
+            fetchSaved: fetchSaved
+        };
+    }
+
+    async function readSavedTemplate(gets, fetchSaved) {
+        const list = (gets || []).filter(item => {
+            const path = item && item.path || '';
+
+            return item && item.url && !/\.(js|css|png|gif|jpg|jpeg|svg|woff2?)($|\?)/i.test(path);
+        });
+        const last = list.length ? list[list.length - 1] : null;
+
+        if (!last || typeof fetchSaved !== 'function') return '';
+
+        try {
+            return savedTemplateToken(await fetchSaved(last.url));
+        } catch (err) {
+            return '';
+        }
+    }
+
+    async function waitForSaveIdle(watcher) {
+        const start = Date.now();
+        let quietSince = 0;
+
+        while (Date.now() - start < TEMPLATE_SAVE_WAIT_MS) {
+            if (!watcher || !watcher.pending || !watcher.pending()) {
+                if (!quietSince) quietSince = Date.now();
+                if (Date.now() - quietSince >= 300) return;
+            } else {
+                quietSince = 0;
+            }
+
+            await sleep(50);
+        }
     }
 
     function templateStillOakWarning(site) {
@@ -956,8 +1337,10 @@
 
     // The Apply button can stay disabled until the page handles input/change.
     async function clickApplyUpdate() {
-        for (let i = 0; i < 8; i++) {
-            if (clickButtonByText('Apply Check Templates Update')) return true;
+        for (let i = 0; i < 20; i++) {
+            const button = findActionButton('Apply Check Templates Update');
+
+            if (button && pressControl(button)) return true;
 
             await sleep(250);
         }
@@ -965,10 +1348,21 @@
         return false;
     }
 
+    async function waitForYesDialogToClose() {
+        for (let i = 0; i < 20; i++) {
+            if (!findActionButton('Yes, update')) return true;
+
+            await sleep(100);
+        }
+
+        return !findActionButton('Yes, update');
+    }
+
     async function applyClickedTemplate(templateName) {
         const assessment = readCurrentCourseAssessment();
-        const current = assessment && assessment.current ? assessment.current : [];
-        const selects = current.map(item => item && item.select).filter(Boolean);
+        const targets = (assessment && assessment.current ? assessment.current : [])
+            .filter(item => item && item.select);
+        const selects = targets.map(item => item.select);
 
         function warn(message) {
             setReviewNote(message, '');
@@ -986,53 +1380,104 @@
             return false;
         }
 
-        const written = selects.map((select, index) => writeTemplateOption(select, picks[index].index));
-        const setText = written[0] || (picks[0] && picks[0].text) || '';
+        function writeAll(robust) {
+            return selects.map((select, index) => {
+                const text = robust
+                    ? writeTemplateOptionRobust(select, picks[index].index)
+                    : writeTemplateOption(select, picks[index].index);
 
-        if (written.some((text, index) => text !== picks[index].text || !optionMatchesIntent(text, templateIntent(templateName)))) {
-            warn(templateMismatchWarning(written[0]) + ' ' + templateSaveDiagnostic(setText, written, [], []));
-            return false;
+                return {
+                    text: text,
+                    course: targets[index] && targets[index].courseName
+                };
+            });
         }
 
-        // 0s and 1s read the dropdown. That is not the saved record.
-        const at0 = currentTemplateTexts();
-        await sleep(TEMPLATE_READ_MS);
-        const at1 = currentTemplateTexts();
-        const earlyMiss = readingsIncludeOak([at0, at1])
-            || !textsMatchIntent(at0, templateName)
-            || !textsMatchIntent(at1, templateName);
+        const watcher = createSaveWatcher();
+        let setRows = [];
         let applied = false;
         let yes = false;
+        let attempt = 1;
 
-        if (!earlyMiss) {
-            applied = await clickApplyUpdate();
-            if (applied) yes = (await clickYesUpdate()) === true;
-        }
+        try {
+            watcher.install();
+            setRows = writeAll(false);
 
-        await sleep(TEMPLATE_PERSIST_MS);
-        const at3 = currentTemplateTexts();
-        const site = patientSiteSafe();
-        const diagnostic = templateSaveDiagnostic(setText, at0, at1, at3, applied, yes);
-        const oak = readingsIncludeOak([at0, at1, at3]);
-        const stuck = oak
-            || !textsMatchIntent(at0, templateName)
-            || !textsMatchIntent(at3, templateName);
+            if (setRows.some((row, index) => row.text !== picks[index].text || !optionMatchesIntent(row.text, templateIntent(templateName)))) {
+                warn(templateMismatchWarning(setRows[0] && setRows[0].text) + ' ' + templateSaveDiagnostic(setRows, [], [], [], false, false, 'No save request was sent', '', 1));
+                return false;
+            }
 
-        if (stuck) {
-            const shown = (at3 && at3[0]) || (at0 && at0[0]) || '';
-            const lead = oak
-                ? templateStillOakWarning(site)
-                : templateMismatchWarning(shown) + ' It was not saved.';
+            const at0 = currentTemplateRows();
+            await sleep(TEMPLATE_READ_MS);
+            const at1 = currentTemplateRows();
+            const textsOf = rows => (rows || []).map(row => row && row.text);
+            const earlyMiss = readingsIncludeOak([textsOf(at0), textsOf(at1)])
+                || !textsMatchIntent(textsOf(at0), templateName)
+                || !textsMatchIntent(textsOf(at1), templateName);
 
-            warn(lead + ' ' + diagnostic);
+            async function commit(robust) {
+                if (robust) setRows = writeAll(true);
+
+                const didApply = await clickApplyUpdate();
+                let didYes = false;
+
+                if (didApply) didYes = (await clickYesUpdate()) === true;
+                if (didYes) await waitForYesDialogToClose();
+                await waitForSaveIdle(watcher);
+                return { applied: didApply, yes: didYes };
+            }
+
+            if (!earlyMiss) {
+                const first = await commit(false);
+                applied = first.applied;
+                yes = first.yes;
+
+                if (!watcher.writes().length) {
+                    attempt = 2;
+                    const second = await commit(true);
+                    applied = second.applied;
+                    yes = second.yes;
+                }
+            }
+
+            await sleep(TEMPLATE_PERSIST_MS);
+            const at3 = currentTemplateRows();
+            const site = patientSiteSafe();
+            const saveReport = formatSaveReport(watcher.writes());
+            const savedRead = await readSavedTemplate(watcher.gets(), watcher.fetchSaved);
+            const diagnostic = templateSaveDiagnostic(setRows, at0, at1, at3, applied, yes, saveReport, savedRead, attempt);
+            const oak = readingsIncludeOak([textsOf(at0), textsOf(at1), textsOf(at3)]);
+            const stuck = oak
+                || !textsMatchIntent(textsOf(at0), templateName)
+                || !textsMatchIntent(textsOf(at3), templateName);
+
+            if (stuck) {
+                const shown = (at3[0] && at3[0].text) || (at0[0] && at0[0].text) || '';
+                const lead = oak
+                    ? templateStillOakWarning(site)
+                    : templateMismatchWarning(shown) + ' It was not saved.';
+
+                warn(lead + ' ' + diagnostic);
+                return false;
+            }
+
+            warn(TEMPLATE_NOT_CONFIRMED_WARNING + ' ' + diagnostic);
+            return applied && yes && watcher.writes().length > 0;
+        } catch (err) {
+            let name = 'error';
+
+            try {
+                name = err && err.name ? String(err.name).replace(/[^A-Za-z]/g, '') : 'error';
+            } catch (ignore) {
+                name = 'error';
+            }
+
+            warn('Template shown but not confirmed saved. No save request was sent. ' + (name || 'error') + '.');
             return false;
+        } finally {
+            if (watcher && watcher.restore) watcher.restore();
         }
-
-        // A matching dropdown is only the on-screen value. Reloading the
-        // chart is what shows the saved record, and this script does not
-        // reload it. Say so whenever that saved record was not confirmed.
-        warn(TEMPLATE_NOT_CONFIRMED_WARNING + ' ' + diagnostic);
-        return applied && yes;
     }
 
     function oakTemplateWarning(site) {
