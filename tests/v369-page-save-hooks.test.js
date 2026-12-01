@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.71', /@version\s+3\.71\b/.test(src));
-ok('no leftover 3.70', !/\b3\.70\b/.test(src));
+ok('@version 3.72', /@version\s+3\.72\b/.test(src));
+ok('no leftover 3.71', !/\b3\.71\b/.test(src));
 ok('the script can reach the page window', src.includes('@grant        unsafeWindow') && src.includes('function pageWindow('));
 ok('Yes uses the 3.60 text click', /function clickYesUpdate\(robust\) \{[\s\S]*?findElementByText\('Yes, update'\)[\s\S]*?yes\.click\(\)/.test(src));
 ok('Apply uses the 3.60 button click', /item\.textContent\.trim\(\) === 'Apply Check Templates Update'[\s\S]*?button\.click\(\)/.test(src));

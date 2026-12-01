@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.71
+// @version      3.72
 // @match        https://10.231.132.118/*
 // @run-at       document-start
 // @grant        GM_info
@@ -1351,8 +1351,7 @@
 
             const line = (source === 'manual' ? 'Manual save POST: ' : 'Script save POST: ')
                 + upper + ' ' + path + ' ' + (Number(status) || 0)
-                + ' templates: ' + formatTemplateCounts(summary.entries)
-                + ' shape: ' + shape;
+                + ' ' + (formatPlanAssignments(text) || ('templates: ' + formatTemplateCounts(summary.entries) + ' shape: ' + shape));
 
             publishSaveShape(line);
         } catch (err) {}
@@ -1646,9 +1645,23 @@
             root.fetch = function (input, init) {
                 const method = (init && init.method) || (input && input.method) || 'GET';
                 const url = typeof input === 'string' ? input : (input && input.url) || '';
+                const body = init && init.body;
 
-                noteTemplatePost(method, url, init && init.body);
-                return originalFetch.apply(this, arguments);
+                rememberRequestHeaders(init && init.headers);
+                const result = originalFetch.apply(this, arguments);
+                const tracked = result && typeof result.then === 'function' ? result : Promise.resolve(result);
+
+                tracked.then(response => {
+                    const status = response && response.status || 0;
+
+                    if (String(method).toUpperCase() === 'GET' && response && typeof response.clone === 'function') {
+                        response.clone().text().then(text => learnFromResponse(url, text)).catch(() => {});
+                    }
+                    noteTemplatePost(method, url, body, status);
+                }, () => {
+                    noteTemplatePost(method, url, body, 0);
+                });
+                return result;
             };
         }
 
@@ -1662,7 +1675,12 @@
             XHR.prototype.send = function (body) {
                 const info = this.__chartcheckTemplate || {};
 
-                noteTemplatePost(info.method, info.url, body, this.status);
+                this.addEventListener('loadend', () => {
+                    const method = info.method || 'GET';
+
+                    if (String(method).toUpperCase() === 'GET') learnFromResponse(info.url, this.responseText || '');
+                    else noteTemplatePost(method, info.url, body, this.status);
+                });
                 return originalSend.apply(this, arguments);
             };
             if (originalSetHeader) {
@@ -1737,8 +1755,6 @@
                     const started = Date.now();
                     const item = remember(method, url);
 
-                    try { noteTemplatePost(method, url, init && init.body); } catch (err) {}
-
                     return originalFetch.apply(this, arguments).then(response => {
                         item.status = response && response.status || 0;
                         item.ms = Date.now() - started;
@@ -1762,8 +1778,6 @@
                     const info = this.__chartcheckSave || {};
                     const started = Date.now();
                     const item = remember(info.method, info.url);
-
-                    try { noteTemplatePost(info.method, info.url, arguments[0]); } catch (err) {}
 
                     this.addEventListener('loadend', () => {
                         item.status = this.status || 0;
@@ -2194,6 +2208,259 @@
         }
     }
 
+    function isUuid(value) {
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || ''));
+    }
+
+    const templateIdNames = {};
+    const planRows = [];
+
+    function templateNameForId(id) {
+        return templateIdNames[String(id || '').toLowerCase()] || '';
+    }
+
+    function rememberPlan(planSer, templateName, course) {
+        if (!Number.isFinite(planSer)) return;
+
+        const existing = planRows.find(row => row.planSer === planSer);
+
+        if (existing) {
+            if (templateName) existing.name = templateName;
+            if (course != null) existing.course = course;
+            return;
+        }
+
+        planRows.push({ planSer: planSer, name: templateName || '', course: course });
+    }
+
+    function learnIdsFromSelect(select) {
+        Array.from((select && select.options) || []).forEach(option => {
+            const name = knownTemplateName(option && option.text);
+            const value = option && option.value != null ? String(option.value) : '';
+
+            if (name && isUuid(value)) templateIdNames[value.toLowerCase()] = name;
+        });
+    }
+
+    function learnIdsFromPageSelects() {
+        try {
+            findSelects(document).forEach(learnIdsFromSelect);
+        } catch (err) {}
+    }
+
+    function learnFromResponse(url, text) {
+        const path = safeRequestPath(url);
+
+        if (path.indexOf('check-templates') < 0 && path.indexOf('/weekly-check/api/') < 0 && path.indexOf('/check/') < 0) {
+            return;
+        }
+        if (path.indexOf('check-templates') >= 0) lastCheckTemplatesUrl = String(url || '');
+
+        let data = null;
+
+        try {
+            data = JSON.parse(String(text || ''));
+        } catch (err) {
+            data = null;
+        }
+
+        function walk(node, course, depth, budget) {
+            if (!node || typeof node !== 'object' || depth > 8 || budget.left <= 0) return;
+            if (budget.seen.has(node)) return;
+            budget.seen.add(node);
+            budget.left--;
+
+            if (Array.isArray(node)) {
+                node.forEach(item => walk(item, course, depth + 1, budget));
+                return;
+            }
+
+            let serial = course;
+            let planSer = null;
+            let uuid = '';
+            let name = '';
+
+            Object.keys(node).forEach(field => {
+                const value = node[field];
+
+                if (/course/i.test(field)) {
+                    if (typeof value === 'number' && value > 0 && value < 100) serial = value;
+                    else if (typeof value === 'string') {
+                        const parsed = courseSerial(value);
+
+                        if (parsed != null) serial = parsed;
+                    }
+                }
+                if (field === 'planSer' && typeof value === 'number') planSer = value;
+                if (typeof value === 'string' && isUuid(value) && /template|id/i.test(field)) uuid = value;
+                if (typeof value === 'string' && knownTemplateName(value)) name = knownTemplateName(value);
+            });
+
+            if (uuid && name) templateIdNames[uuid.toLowerCase()] = name;
+            if (planSer != null) rememberPlan(planSer, name || templateNameForId(uuid), serial);
+
+            Object.keys(node).forEach(key => {
+                if (node[key] && typeof node[key] === 'object') walk(node[key], serial, depth + 1, budget);
+            });
+        }
+
+        if (data) walk(data, null, 0, { left: 400, seen: new Set() });
+    }
+
+    function formatPlanAssignments(text) {
+        let data = null;
+
+        try {
+            data = JSON.parse(String(text || ''));
+        } catch (err) {
+            data = null;
+        }
+
+        if (!Array.isArray(data)) return '';
+
+        const parts = [];
+
+        data.forEach(item => {
+            if (!item || typeof item !== 'object' || typeof item.planSer !== 'number') return;
+
+            let name = '';
+
+            if (typeof item.templateId === 'string' && isUuid(item.templateId)) {
+                name = templateNameForId(item.templateId);
+                if (name) templateIdNames[item.templateId.toLowerCase()] = templateIdNames[item.templateId.toLowerCase()] || name;
+            } else if (typeof item.templateId === 'string') {
+                name = knownTemplateName(item.templateId);
+            }
+
+            rememberPlan(item.planSer, name, null);
+            parts.push('planSer ' + item.planSer + ' -> ' + (name || 'uuid?'));
+        });
+
+        if (!parts.length) return '';
+
+        return '[' + parts.join(', ') + ']';
+    }
+
+    function rememberRequestHeaders(headers) {
+        if (!headers) return;
+
+        if (typeof headers.forEach === 'function') {
+            headers.forEach((value, name) => rememberCsrfHeader(name, value));
+            return;
+        }
+
+        if (typeof headers === 'object') {
+            Object.keys(headers).forEach(name => rememberCsrfHeader(name, headers[name]));
+        }
+    }
+
+    function targetTemplateId(templateName, selects) {
+        const intent = templateIntent(templateName);
+        let exact = '';
+        let loose = '';
+
+        (selects || []).forEach(select => {
+            learnIdsFromSelect(select);
+            Array.from((select && select.options) || []).forEach(option => {
+                const text = option && option.text;
+                const value = option && option.value != null ? String(option.value) : '';
+
+                if (!isUuid(value) || !optionMatchesIntent(text, intent)) return;
+                if (text === templateName) exact = value;
+                else if (!loose) loose = value;
+            });
+        });
+
+        if (exact) return exact;
+        if (loose) return loose;
+
+        const ids = Object.keys(templateIdNames);
+
+        for (let i = 0; i < ids.length; i++) {
+            if (templateIdNames[ids[i]] === templateName) return ids[i];
+        }
+        for (let i = 0; i < ids.length; i++) {
+            if (optionMatchesIntent(templateIdNames[ids[i]], intent)) return ids[i];
+        }
+
+        return '';
+    }
+
+    function plansForCourse(courseNumber) {
+        let rows = planRows.filter(row => courseNumber != null && row.course === courseNumber);
+
+        if (!rows.length) rows = planRows.filter(row => row.course == null);
+
+        const oak = rows.filter(row => !row.name || isOakTemplateDefault(row.name));
+        const chosen = oak.length ? oak : rows;
+        const seen = {};
+
+        return chosen.filter(row => {
+            if (!Number.isFinite(row.planSer) || seen[row.planSer]) return false;
+            seen[row.planSer] = true;
+            return true;
+        });
+    }
+
+    async function postCurrentCourseTemplates(templateName, selects, courseNumber) {
+        learnIdsFromPageSelects();
+        (selects || []).forEach(learnIdsFromSelect);
+
+        const courseLabel = courseNumber != null ? 'C' + courseNumber : 'course ?';
+        const plans = plansForCourse(courseNumber);
+        const templateId = targetTemplateId(templateName, selects);
+
+        if (!plans.length) return { ok: false, fallback: true, note: 'Cannot post: planSer not found for ' + courseLabel };
+        if (!templateId) return { ok: false, fallback: true, note: 'Cannot post: template id not found for ' + templateName };
+        if (!lastCheckTemplatesUrl) return { ok: false, fallback: true, note: 'Cannot post: check-templates url not found' };
+
+        const win = pageWindow();
+        const fetchFn = win && typeof win.fetch === 'function' ? win.fetch : null;
+
+        if (!fetchFn) return { ok: false, fallback: true, note: 'Cannot post: page fetch not found' };
+
+        const headers = { 'Content-Type': 'application/json' };
+
+        Object.keys(csrfHeaders).forEach(name => {
+            headers[name] = csrfHeaders[name];
+        });
+
+        const body = plans.map(row => ({ planSer: row.planSer, templateId: templateId }));
+        let posted;
+
+        try {
+            scriptTemplatePost = true;
+            posted = await fetchFn(lastCheckTemplatesUrl, {
+                method: 'POST',
+                credentials: 'include',
+                headers: headers,
+                body: JSON.stringify(body)
+            });
+        } catch (err) {
+            return { ok: false, fallback: true, note: 'Cannot post: check-templates request failed' };
+        }
+
+        const status = posted && posted.status || 0;
+
+        if (status < 200 || status >= 300) {
+            return { ok: false, fallback: true, note: 'Direct POST status ' + status + '. Posted ' + plans.length + ' plans' };
+        }
+
+        let entries = [];
+
+        try {
+            const again = await fetchFn(lastCheckTemplatesUrl, { credentials: 'include' });
+            const savedText = again && typeof again.text === 'function' ? await again.text() : '';
+
+            learnFromResponse(lastCheckTemplatesUrl, savedText);
+            entries = summarizeTemplateBody(savedText).entries;
+        } catch (err) {
+            entries = [];
+        }
+
+        return { ok: true, fallback: false, posted: plans.length, entries: entries, note: 'Posted ' + plans.length + ' plans' };
+    }
+
     async function applyClickedTemplate(templateName) {
         const assessment = readCurrentCourseAssessment();
         const targets = (assessment && assessment.current ? assessment.current : [])
@@ -2251,8 +2518,19 @@
                 || !textsMatchIntent(textsOf(at0), templateName)
                 || !textsMatchIntent(textsOf(at1), templateName);
             let replayResult = null;
+            let directNote = '';
+            const direct = await postCurrentCourseTemplates(templateName, selects, highestCourseNumber(setRows));
 
-            if (loadTemplateSkeleton() && lastCheckTemplatesUrl) {
+            if (direct && direct.ok) {
+                replayResult = { entries: direct.entries || [], ok: true };
+                applied = true;
+                yes = true;
+                directNote = direct.note || '';
+            } else if (direct && direct.note) {
+                directNote = direct.note;
+            }
+
+            if (loadTemplateSkeleton() && lastCheckTemplatesUrl && !(direct && direct.ok)) {
                 replayResult = await replayLearnedSave(templateName, highestCourseNumber(setRows));
             }
 
@@ -2324,11 +2602,11 @@
                     ? templateStillOakWarning(site)
                     : templateMismatchWarning(shown) + ' It was not saved.');
 
-                warn(prefix + ' ' + diagnostic + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
+                warn(prefix + ' ' + diagnostic + (directNote ? ' ' + directNote + '.' : '') + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
                 return false;
             }
 
-            warn((lead || TEMPLATE_NOT_CONFIRMED_WARNING) + ' ' + diagnostic + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
+            warn((lead || TEMPLATE_NOT_CONFIRMED_WARNING) + ' ' + diagnostic + (directNote ? ' ' + directNote + '.' : '') + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
             return applied && yes && watcher.writes().length > 0;
         } catch (err) {
             let name = 'error';

@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.71', /@version\s+3\.71\b/.test(src));
-ok('no leftover 3.70', !/\b3\.70\b/.test(src));
+ok('@version 3.72', /@version\s+3\.72\b/.test(src));
+ok('no leftover 3.71', !/\b3\.71\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
 ok('panel still sizes to its controls with max-content', /#chartcheck-panel \{\s*[\s\S]*?width:\s*max-content;/.test(src));

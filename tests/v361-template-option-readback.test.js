@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.71', /@version\s+3\.71\b/.test(src));
-ok('no leftover 3.70', !/\b3\.70\b/.test(src));
+ok('@version 3.72', /@version\s+3\.72\b/.test(src));
+ok('no leftover 3.71', !/\b3\.71\b/.test(src));
 ok('manual apply watches the save and reads each current-course dropdown', /async function applyClickedTemplate\([\s\S]*?createSaveWatcher\(\)[\s\S]*?currentTemplateRows\(\)[\s\S]*?clickApplyUpdate\(robust\)[\s\S]*?clickYesUpdate\(robust\)[\s\S]*?formatSaveReport\(watcher\.writes\(\)\)/.test(src));
 ok('manual selection leaves select.value to the retry', (() => {
     const start = src.indexOf('function writeTemplateOption(');

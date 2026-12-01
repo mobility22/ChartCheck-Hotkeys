@@ -11,8 +11,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.71', /@version\s+3\.71\b/.test(src));
-ok('no leftover 3.70', !/\b3\.70\b/.test(src));
+ok('@version 3.72', /@version\s+3\.72\b/.test(src));
+ok('no leftover 3.71', !/\b3\.71\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('startup still creates the overlay before the first gray refresh', /function startSiteGrayRefresh\([\s\S]*?createOverlay\(\);\s*refreshPatientSiteGray\(\);/.test(src));
 ok('createOverlay still appends #chartcheck-panel to document.body', /function createOverlay\([\s\S]*?root\.id = 'chartcheck-panel'[\s\S]*?document\.body\.appendChild\(root\)/.test(src));
@@ -240,7 +240,7 @@ function createStartupWindow() {
         removeItem(key) { delete store[key]; }
     };
     windowObj.navigator = { clipboard: null };
-    windowObj.GM_info = { script: { version: '3.71' } };
+    windowObj.GM_info = { script: { version: '3.72' } };
     windowObj.GM_getValue = function () { return undefined; };
     windowObj.GM_setValue = function () {};
     windowObj.GM_setClipboard = function () {};
@@ -298,7 +298,7 @@ ok('startup does not throw before the panel is created', !runError || !!panel);
 if (runError && !panel) console.log('  startup error: ' + runError.stack);
 ok('the panel is attached to document.body on startup', !!(panel && panel.parentElement === startup.document.body));
 ok('the panel is visible and labeled on startup', !!(panel && panel.getAttribute('aria-hidden') === 'false' && panel.id === 'chartcheck-panel'));
-ok('the panel title shows the script version on startup', !!(title && title.textContent === 'ChartCheck v3.71'));
+ok('the panel title shows the script version on startup', !!(title && title.textContent === 'ChartCheck v3.72'));
 
 if (failed) {
     process.exitCode = 1;

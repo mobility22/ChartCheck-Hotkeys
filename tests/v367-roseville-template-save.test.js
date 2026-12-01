@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.71', /@version\s+3\.71\b/.test(src));
-ok('no leftover 3.70', !/\b3\.70\b/.test(src));
+ok('@version 3.72', /@version\s+3\.72\b/.test(src));
+ok('no leftover 3.71', !/\b3\.71\b/.test(src));
 ok('Q on Roseville asks for ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
 ok('the first template write does not assign select.value', (() => {
@@ -97,6 +97,7 @@ const helpers = new Function(
     + "function chooseOptionLikeUser(select, index) { return writeTemplateOption(select, index); }\n"
     + "function loadTemplateSkeleton() { return null; }\n"
     + "function replayLearnedSave() { return Promise.resolve(null); }\n"
+    + "function postCurrentCourseTemplates() { return Promise.resolve(null); }\n"
     + "function watchPageResources() { return { seen(){ return S.resources || []; }, stop(){ return S.resources || []; } }; }\n"
     + "function hookScopeName() { return 'sandbox'; }\n"
     + "function describeControl(el) { return el ? 'stub' : 'none'; }\n"
