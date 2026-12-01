@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.77', /@version\s+3\.77\b/.test(src));
-ok('no leftover 3.76', !/\b3\.76\b/.test(src));
+ok('@version 3.78', /@version\s+3\.78\b/.test(src));
+ok('no leftover 3.77', !/\b3\.77\b/.test(src));
 ok('Q selects ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('W selects ROS_SBRT/SRS', /function applyRosSbrt\(\) \{\s*applyClickedTemplate\('ROS_SBRT\/SRS'\);/.test(src));
 ok('Shift+Q selects RCO_Standard', /function applyRcoStandard\(\) \{\s*applyClickedTemplate\('RCO_Standard'\);/.test(src));

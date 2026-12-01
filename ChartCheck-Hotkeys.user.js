@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.77
+// @version      3.78
 // @match        https://10.231.132.118/*
 // @run-at       document-start
 // @grant        GM_info
@@ -84,6 +84,9 @@
     let cachedCenterLineEl = null;
     let cachedIdleSignature = '';
     let lastAppliedSite = null;
+    let lastAppliedFractions = null;
+    let lastStableSite = '';
+    let lastStableFractions = null;
     let lastSiteFrameKey = '';
 
     function markPageScanDirty() {
@@ -1085,7 +1088,7 @@
             }
 
             guideRows = rows;
-            guideTemplateName = templateName;
+            guideTemplateName = activeGuideTemplate(templateName);
             guideNoteText = '';
             clearSaveHighlight();
             if (saveHighlightTimer) {
@@ -1094,14 +1097,14 @@
             }
             saveHighlightYesSeen = false;
 
-            const needs = rowsNeedingTemplate(rows, templateName);
-            const note = guidePickNote(templateName, needs.map(item => item.slot));
+            const needs = rowsNeedingTemplate(rows, guideTemplateName);
+            const note = guidePickNote(guideTemplateName, needs.map(item => item.slot));
 
             guideNoteText = note;
             setReviewNote(note, '');
             needs.forEach(item => markSaveHighlight(item.select));
             startSaveHighlight();
-            return needs.length === 0;
+            return rowsNeedingTemplate(rows, guideTemplateName).length === 0;
         } catch (err) {
             setReviewNote('Save not sent', '');
             return false;
@@ -5293,13 +5296,60 @@
         });
     }
 
+    function guideTemplateForFractions(templateName, site, totalFractions) {
+        if (!shouldMuteSiteSbrt(totalFractions)) return templateName;
+
+        const intent = templateIntent(templateName);
+
+        if (!intent || intent.kind !== 'sbrt') return templateName;
+        if (site === 'rancho') return 'RCO_Standard';
+        if (site === 'roseville') return 'ROS_Standard';
+        if (intent.site === 'RCO') return 'RCO_Standard';
+
+        return 'ROS_Standard';
+    }
+
+    function settledGrayReading(site, totalFractions) {
+        let useSite = site;
+        let useFx = totalFractions;
+
+        if (useSite !== 'roseville' && useSite !== 'rancho') {
+            if (lastStableSite === 'roseville' || lastStableSite === 'rancho') useSite = lastStableSite;
+        } else {
+            lastStableSite = useSite;
+        }
+
+        if (useFx == null) {
+            if (lastStableFractions != null) useFx = lastStableFractions;
+        } else {
+            lastStableFractions = useFx;
+        }
+
+        return { site: useSite, fractions: useFx };
+    }
+
+    function activeGuideTemplate(templateName) {
+        let site = '';
+        let fx = null;
+
+        try { site = detectPatientSite(); } catch (err) {}
+        try { fx = readTemplateGrayFractions(); } catch (err) {}
+
+        const reading = settledGrayReading(site, fx);
+
+        return guideTemplateForFractions(templateName, reading.site, reading.fractions);
+    }
+
     function isTemplateHotkeyMuted(sitePair, isSbrt) {
-        return isSiteTemplateMuted(
-            detectPatientSite(),
-            readTemplateGrayFractions(),
-            sitePair,
-            isSbrt
-        );
+        let site = '';
+        let fx = null;
+
+        try { site = detectPatientSite(); } catch (err) {}
+        try { fx = readTemplateGrayFractions(); } catch (err) {}
+
+        const reading = settledGrayReading(site, fx);
+
+        return isSiteTemplateMuted(reading.site, reading.fractions, sitePair, isSbrt);
     }
 
     function hasPatientIdentity(identity) {
@@ -6404,6 +6454,44 @@
                 pointer-events: auto;
             }
 
+            #chartcheck-panel .chartcheck-title-actions {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                flex: 0 0 auto;
+                margin-left: auto;
+            }
+
+            #chartcheck-panel .chartcheck-review-corner {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                flex: 0 0 auto;
+                margin: 0;
+                padding: 2px 8px;
+                font-family: monospace;
+                font-size: 14px;
+                font-weight: bold;
+                line-height: 1.4;
+                color: #04140c;
+                background: #ffffff;
+                border: 1px solid #04140c;
+                border-radius: 3px;
+                cursor: pointer;
+                pointer-events: auto;
+                white-space: nowrap;
+            }
+
+            #chartcheck-panel .chartcheck-review-corner-key {
+                font-weight: bold;
+            }
+
+            #chartcheck-panel .chartcheck-review-spacer {
+                visibility: hidden;
+                pointer-events: none;
+                min-height: 28px;
+            }
+
             #chartcheck-panel .chartcheck-ldh {
                 flex: 0 0 auto;
                 margin: 0;
@@ -6788,7 +6876,39 @@
         });
 
         title.appendChild(titleText);
-        title.appendChild(ldh);
+
+        const titleActions = document.createElement('div');
+        titleActions.className = 'chartcheck-title-actions';
+        titleActions.appendChild(ldh);
+
+        const reviewAction = HELP_ACTIONS.find(action => action.button === 'R');
+        const reviewCorner = document.createElement('button');
+
+        reviewCorner.type = 'button';
+        reviewCorner.className = 'chartcheck-review-corner';
+        reviewCorner.title = 'Review';
+        reviewCorner.setAttribute('aria-label', 'Review');
+
+        const reviewName = document.createElement('span');
+        reviewName.className = 'chartcheck-review-corner-name';
+        reviewName.textContent = 'Review';
+
+        const reviewKey = document.createElement('span');
+        reviewKey.className = 'chartcheck-review-corner-key';
+        reviewKey.textContent = 'R';
+
+        reviewCorner.appendChild(reviewName);
+        reviewCorner.appendChild(reviewKey);
+        reviewCorner.addEventListener('mousedown', (event) => {
+            event.stopPropagation();
+        });
+        reviewCorner.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (reviewAction) reviewAction.run();
+        });
+        titleActions.appendChild(reviewCorner);
+        title.appendChild(titleActions);
 
         const wrap = document.createElement('div');
         wrap.className = 'chartcheck-help-wrap';
@@ -6798,6 +6918,15 @@
         list.setAttribute('aria-hidden', 'false');
 
         orderedHelpActions().forEach(action => {
+            if (action.button === 'R') {
+                const spacer = document.createElement('div');
+
+                spacer.className = 'chartcheck-help-row chartcheck-review-spacer';
+                spacer.setAttribute('aria-hidden', 'true');
+                list.appendChild(spacer);
+                return;
+            }
+
             const row = document.createElement('div');
             row.className = 'chartcheck-help-row';
 
@@ -6920,20 +7049,63 @@
         }
     }
 
+    let cachedSiteRows = null;
+
+    function siteTemplateRows() {
+        if (
+            cachedSiteRows
+            && cachedSiteRows.length
+            && cachedSiteRows.every(row => row && row.isConnected !== false)
+        ) {
+            return cachedSiteRows;
+        }
+
+        cachedSiteRows = helpList
+            ? Array.from(helpList.querySelectorAll('.chartcheck-help-row'))
+            : [];
+
+        return cachedSiteRows;
+    }
+
     function applyPatientSiteGray(site) {
+        const totalFractions = readTemplateGrayFractions();
+        const reading = settledGrayReading(site, totalFractions);
+
+        site = reading.site;
+
+        if (
+            site === lastAppliedSite
+            && reading.fractions === lastAppliedFractions
+            && lastAppliedSite != null
+        ) {
+            return;
+        }
+
         lastAppliedSite = site;
-        if (panel) panel.dataset.patientSite = site;
+        lastAppliedFractions = reading.fractions;
+
+        if (panel && panel.dataset.patientSite !== site) {
+            panel.dataset.patientSite = site;
+        }
         if (!helpList) return;
 
-        const totalFractions = readTemplateGrayFractions();
-
-        helpList.querySelectorAll('.chartcheck-help-row').forEach(row => {
+        siteTemplateRows().forEach(row => {
             const pair = row.dataset.sitePair || '';
+
+            if (!pair) return;
+
             const isSbrt = row.dataset.sbrt === '1';
-            const mute = isSiteTemplateMuted(site, totalFractions, pair, isSbrt);
+            const mute = siteRowMuted(site, reading.fractions, pair, isSbrt);
+            const has = row.classList.contains('chartcheck-site-muted');
+
+            if (has === mute) return;
 
             row.classList.toggle('chartcheck-site-muted', mute);
         });
+    }
+
+    function siteRowMuted(site, totalFractions, pair, isSbrt) {
+        return isSiteTemplateMuted(site, totalFractions, pair, isSbrt);
     }
 
     let applyingSiteGray = false;
@@ -7209,6 +7381,8 @@
             : node && node.parentElement;
 
         if (!el || typeof el.closest !== 'function') return true;
+        if (el.classList && el.classList.contains('chartcheck-save-highlight')) return false;
+        if (el.classList && el.classList.contains('chartcheck-site-muted')) return false;
 
         return !el.closest('#chartcheck-panel')
             && !el.closest('#chartcheck-dom-copy');

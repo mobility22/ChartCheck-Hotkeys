@@ -26,8 +26,8 @@ function fn(name) {
 const ROS = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const OAK = '11111111-2222-4333-8444-555555555555';
 
-ok('@version 3.77', /@version\s+3\.77\b/.test(src));
-ok('no leftover 3.76', !/\b3\.76\b/.test(src));
+ok('@version 3.78', /@version\s+3\.78\b/.test(src));
+ok('no leftover 3.77', !/\b3\.77\b/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
 ok('Apply and Yes are highlighted, not clicked by Q', src.includes('chartcheck-save-highlight') && src.includes('chartcheck-save-pulse') && src.includes("item.textContent.trim() === 'Yes, update'") && src.includes("item.textContent.trim() === 'Apply Check Templates Update'"));
 
