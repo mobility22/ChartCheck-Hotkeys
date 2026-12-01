@@ -23,9 +23,9 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.74', /@version\s+3\.74\b/.test(src));
-ok('no leftover 3.73', !/\b3\.73\b/.test(src));
-ok('manual Q highlights Apply and does not click it', /async function applyClickedTemplate\([\s\S]*?chooseOptionLikeUser\([\s\S]*?startSaveHighlight\(\)/.test(src) && !/async function applyClickedTemplate\([\s\S]*?clickApplyUpdate\(/.test(src) && !/async function applyClickedTemplate\([\s\S]*?clickYesUpdate\(/.test(src));
+ok('@version 3.75', /@version\s+3\.75\b/.test(src));
+ok('no leftover 3.74', !/\b3\.74\b/.test(src));
+ok('manual Q clicks each exact option, waits, and does not click Apply', /async function applyClickedTemplate\([\s\S]*?orderedCurrentRows\(\)[\s\S]*?clickExactTemplateOption\([\s\S]*?sleep\(500\)[\s\S]*?startSaveHighlight\(\)/.test(src) && !/async function applyClickedTemplate\([\s\S]*?clickApplyUpdate\(/.test(src) && !/async function applyClickedTemplate\([\s\S]*?clickYesUpdate\(/.test(src));
 ok('manual selection leaves select.value to the retry', (() => {
     const start = src.indexOf('function writeTemplateOption(');
     const end = src.indexOf('function optionValueIsUnique(');

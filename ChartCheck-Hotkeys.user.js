@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.74
+// @version      3.75
 // @match        https://10.231.132.118/*
 // @run-at       document-start
 // @grant        GM_info
@@ -1060,6 +1060,127 @@
         const written = writeTemplateOption(select, pick.index);
 
         return written === pick.text && optionMatchesIntent(written, templateIntent(templateName));
+    }
+
+    function exactOptionIndex(select, templateName) {
+        const wanted = String(templateName || '');
+        const options = Array.from((select && select.options) || []);
+
+        for (let i = 0; i < options.length; i++) {
+            const text = options[i] && options[i].text != null ? String(options[i].text).trim() : '';
+
+            if (text === wanted) return i;
+        }
+
+        return -1;
+    }
+
+    // 3.60 selected one row by exact option text, then waited. A plain click
+    // on that option is what moves the page model; setting the displayed
+    // value does not. The selectedIndex fallback runs only when the click
+    // did not already show the option.
+    function clickExactTemplateOption(select, templateName) {
+        const index = exactOptionIndex(select, templateName);
+
+        if (index < 0 || !select || !select.options || !select.options[index]) return false;
+
+        const option = select.options[index];
+
+        if (typeof option.click === 'function') option.click();
+        if (selectedTemplateText(select) === templateName) return true;
+
+        option.selected = true;
+        select.selectedIndex = index;
+
+        if (select.selectedIndex !== index) {
+            option.selected = true;
+            select.selectedIndex = index;
+        }
+
+        if (typeof select.dispatchEvent === 'function' && typeof Event === 'function') {
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        return selectedTemplateText(select) === templateName;
+    }
+
+    function orderedCurrentRows() {
+        const assessment = readCurrentCourseAssessment();
+        let rows = ((assessment && assessment.current) || []).filter(item => item && item.select);
+
+        if (!rows.length && assessment && assessment.described) {
+            rows = assessment.described.filter(item => item && item.select && item.visible !== false);
+        }
+
+        const courseKeys = {};
+
+        rows.forEach(row => {
+            const key = courseGroupKey(row.courseName);
+
+            if (key) courseKeys[key] = true;
+        });
+
+        if (assessment && assessment.described && Object.keys(courseKeys).length) {
+            assessment.described.forEach(item => {
+                if (!item || !item.select || rows.indexOf(item) >= 0) return;
+
+                const key = courseGroupKey(item.courseName);
+
+                if (key && courseKeys[key]) rows.push(item);
+            });
+        }
+
+        rows.sort((a, b) => (a.order == null ? 0 : a.order) - (b.order == null ? 0 : b.order));
+
+        return rows;
+    }
+
+    function rowLooksChanged(select) {
+        let node = select;
+
+        for (let i = 0; i < 6 && node; i++) {
+            const cls = typeof node.className === 'string' ? node.className : '';
+
+            if (/\b(ng-dirty|ng-touched|changed|is-dirty|modified)\b/i.test(cls)) return true;
+
+            node = node.parentElement;
+        }
+
+        return false;
+    }
+
+    function templateRowRegistered(select, templateName) {
+        const shown = selectedTemplateText(select);
+        const intent = templateIntent(templateName);
+
+        if (!shown || isOakTemplateDefault(shown) || !optionMatchesIntent(shown, intent)) return false;
+
+        try {
+            if (controlModelStale(select, intent.site)) return false;
+        } catch (err) {}
+
+        let sawIndicator = false;
+        let indicated = false;
+
+        try {
+            if (rowLooksChanged(select)) {
+                sawIndicator = true;
+                indicated = true;
+            }
+        } catch (err) {}
+
+        try {
+            const button = findApplyUpdateButton();
+
+            if (button) {
+                sawIndicator = true;
+                if (!button.disabled) indicated = true;
+            }
+        } catch (err) {}
+
+        if (sawIndicator) return indicated;
+
+        return true;
     }
 
     function currentTemplateRows() {
@@ -2722,7 +2843,40 @@
         return savedVerdict(entries, courseNumber, intent) || 'save seen, read not matched';
     }
 
+    function sentTemplateLine(text) {
+        let data = null;
+
+        try {
+            data = JSON.parse(String(text || ''));
+        } catch (err) {
+            data = null;
+        }
+
+        if (!Array.isArray(data) || !data.length) return 'Sent: 0 entries';
+
+        let unknown = 0;
+        const parts = [];
+
+        data.forEach((item, index) => {
+            const id = item && typeof item.templateId === 'string' ? item.templateId : '';
+            let name = '';
+
+            if (isUuid(id)) name = templateNameForId(id);
+            else if (id) name = knownTemplateName(id);
+            if (!name) unknown++;
+            else parts.push('row' + (index + 1) + ' ' + name);
+        });
+
+        if (unknown) return 'Sent: ' + data.length + ' entries, ' + unknown + ' unknown id';
+        if (!parts.length) return 'Sent: ' + data.length + ' entries, ' + data.length + ' unknown id';
+
+        return 'Sent: ' + parts.join(', ');
+    }
+
     function verifyManualSave(url, text) {
+        try { learnIdsFromPageSelects(); } catch (err) {}
+
+        const sent = sentTemplateLine(text);
         const planSers = planSersFromBody(text);
         const patientUrl = patientUrlFromCheckTemplates(url);
         const courseNumber = highlightCourseNumber;
@@ -2732,8 +2886,14 @@
 
         try { stopSaveHighlight(); } catch (err) {}
 
+        function finish(second) {
+            const lines = [sent].concat(second ? [second] : []).slice(0, 3);
+
+            setReviewNote(lines.join('\n'), '');
+        }
+
         if (!patientUrl || !fetchFn || !planSers.length) {
-            setReviewNote('save seen, read not matched', '');
+            finish('save seen, read not matched');
             return;
         }
 
@@ -2745,13 +2905,13 @@
             const read = matchSavedPlanRows(body || '', planSers, courseNumber);
 
             if (!read.matched) {
-                setReviewNote('save seen, read not matched', '');
+                finish('save seen, read not matched');
                 return;
             }
 
-            setReviewNote(saveResultNote(read.entries, courseNumber, intentFamily), '');
+            finish(saveResultNote(read.entries, courseNumber, intentFamily));
         }).catch(() => {
-            setReviewNote('save seen, read not matched', '');
+            finish('save seen, read not matched');
         });
     }
 
@@ -2835,12 +2995,17 @@
         if (yes) {
             saveHighlightYesSeen = true;
             saveHighlightNodes.slice().forEach(el => {
-                if (el !== yes) {
-                    try { if (el && el.classList) el.classList.remove('chartcheck-save-highlight'); } catch (err) {}
+                const text = el && el.textContent ? el.textContent.trim() : '';
+
+                if (el !== yes && text === 'Apply Check Templates Update') {
+                    try { if (el.classList) el.classList.remove('chartcheck-save-highlight'); } catch (err) {}
                 }
             });
             for (let i = saveHighlightNodes.length - 1; i >= 0; i--) {
-                if (saveHighlightNodes[i] !== yes) saveHighlightNodes.splice(i, 1);
+                const el = saveHighlightNodes[i];
+                const text = el && el.textContent ? el.textContent.trim() : '';
+
+                if (el !== yes && text === 'Apply Check Templates Update') saveHighlightNodes.splice(i, 1);
             }
             markSaveHighlight(yes);
             return;
@@ -2862,94 +3027,85 @@
             clearInterval(saveHighlightTimer);
             saveHighlightTimer = 0;
         }
-        clearSaveHighlight();
         saveHighlightYesSeen = false;
         tickSaveHighlight();
         saveHighlightTimer = setInterval(tickSaveHighlight, 250);
     }
 
     async function applyClickedTemplate(templateName) {
-        const assessment = readCurrentCourseAssessment();
-        const targets = (assessment && assessment.current ? assessment.current : [])
-            .filter(item => item && item.select);
-        const selects = targets.map(item => item.select);
-
         function warn(message) {
             setReviewNote(message, '');
         }
 
         try {
-            if (!selects.length) {
+            const intent = templateIntent(templateName);
+            let rows = orderedCurrentRows();
+
+            highlightIntentFamily = intent.site || '';
+
+            if (!rows.length) {
                 warn(TEMPLATE_NOT_LOADED_WARNING);
                 return false;
             }
 
-            const picks = selects.map(select => findTemplateOption(select, templateName));
+            for (let pass = 0; pass < 3; pass++) {
+                rows = orderedCurrentRows();
 
-            if (picks.some(pick => !pick || pick.ambiguous)) {
-                warn(templateChoiceWarning(selects));
-                return false;
+                for (let index = 0; index < rows.length; index++) {
+                    const live = orderedCurrentRows();
+                    const row = live[index];
+
+                    if (!row || !row.select) continue;
+
+                    const shown = selectedTemplateText(row.select);
+                    const needs = pass === 0 || isOakTemplateDefault(shown) || !optionMatchesIntent(shown, intent);
+
+                    if (!needs) continue;
+
+                    clickExactTemplateOption(row.select, templateName);
+                    await sleep(500);
+                }
+
+                await sleep(500);
+                rows = orderedCurrentRows();
+
+                const pending = rows.some(row => row && row.select && !templateRowRegistered(row.select, templateName));
+
+                if (!pending) break;
             }
 
-            const intent = templateIntent(templateName);
-
-            highlightIntentFamily = intent.site || '';
+            rows = orderedCurrentRows();
 
             const seen = {};
             const oakSlots = [];
+            const oakSelects = [];
             const ready = [];
 
-            for (let index = 0; index < selects.length; index++) {
-                let text = chooseOptionLikeUser(selects[index], picks[index].index);
-                let registered = false;
-
-                for (let wait = 0; wait < 10 && !registered; wait++) {
-                    const shown = selectedTemplateText(selects[index]);
-
-                    if (shown && optionMatchesIntent(shown, intent) && !isOakTemplateDefault(shown)) {
-                        text = shown;
-                        registered = true;
-                        break;
-                    }
-
-                    await sleep(100);
-                }
-
-                if (!registered) {
-                    text = chooseOptionLikeUser(selects[index], picks[index].index);
-                    const shown = selectedTemplateText(selects[index]);
-
-                    if (shown && optionMatchesIntent(shown, intent) && !isOakTemplateDefault(shown)) {
-                        text = shown;
-                        registered = true;
-                    }
-                }
-
-                const course = targets[index] && targets[index].courseName;
-                const label = courseNoteLabel(course);
+            rows.forEach(row => {
+                const label = courseNoteLabel(row.courseName);
 
                 seen[label] = (seen[label] || 0) + 1;
 
                 const slot = label + ' #' + seen[label];
-                const family = templateFamilyShort(text) || 'OAK';
-                const stale = controlModelStale(selects[index], intent.site);
+                const shown = selectedTemplateText(row.select);
+                const family = templateFamilyShort(shown) || 'OAK';
 
                 ready.push(slot + ' ' + family);
-                if (!registered || isOakTemplateDefault(text) || stale) oakSlots.push(slot);
-            }
+                if (!templateRowRegistered(row.select, templateName)) {
+                    oakSlots.push(slot);
+                    oakSelects.push(row.select);
+                }
+            });
 
-            highlightCourseNumber = highestCourseNumber(targets.map(item => ({ course: item && item.courseName })));
+            highlightCourseNumber = highestCourseNumber(rows.map(row => ({ course: row.courseName })));
 
             const lines = [];
 
-            if (oakSlots.length) {
-                lines.push(oakSlots.map(slot => 'Row ' + slot + ' still OAK, pick it by hand').join(' '));
-                lines.push('Highlighted Apply.');
-            } else {
-                lines.push('Highlighted Apply. ' + ready.join(', '));
-            }
-
+            if (oakSlots.length) lines.push(oakSlots.map(slot => 'Pick ' + slot + ' by hand').join(' '));
+            lines.push('Highlighted Apply.' + (oakSlots.length ? '' : ' ' + ready.join(', ')));
             warn(lines.filter(Boolean).slice(0, 3).join('\n'));
+            clearSaveHighlight();
+            oakSelects.forEach(select => markSaveHighlight(select));
             startSaveHighlight();
             return oakSlots.length === 0;
         } catch (err) {
@@ -3270,11 +3426,15 @@
             site = '';
         }
 
-        return chooseCurrentCourseTemplates(
+        const result = chooseCurrentCourseTemplates(
             described,
             readCurrentFractionCourseName(),
             site
         );
+
+        if (result) result.described = described;
+
+        return result;
     }
 
     function chooseCurrentCourseTemplates(described, fractionCourseName, site) {
