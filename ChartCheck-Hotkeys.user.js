@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.73
+// @version      3.74
 // @match        https://10.231.132.118/*
 // @run-at       document-start
 // @grant        GM_info
@@ -1430,6 +1430,8 @@
     let blockOakSave = false;
     let oakSaveBlocked = false;
     let oakSaveBlockedText = '';
+    let highlightCourseNumber = null;
+    let highlightIntentFamily = '';
     const csrfHeaders = {};
 
     function publishSaveShape(line) {
@@ -1444,8 +1446,6 @@
         try {
             if (typeof window !== 'undefined') window.__ccSaveShapes = saveShapes.slice();
         } catch (err) {}
-
-        setReviewNote(safe, '');
     }
 
     function copyLastSaves() {
@@ -1578,45 +1578,8 @@
         return replaced;
     }
 
-    async function replayLearnedSave(templateName, courseNumber) {
-        const skeleton = loadTemplateSkeleton();
-        const win = pageWindow();
-        const fetchFn = win && typeof win.fetch === 'function' ? win.fetch : null;
-
-        const postUrl = patientCheckTemplatesUrl();
-
-        if (!skeleton || !postUrl || !fetchFn || courseNumber == null) {
-            return { ok: false, entries: [], status: 0 };
-        }
-
-        const got = await fetchFn(postUrl, { credentials: 'include' });
-        const text = got && typeof got.text === 'function' ? await got.text() : '';
-        const data = JSON.parse(text);
-        const replaced = replaceTemplatesForCourse(data, templateName, courseNumber, skeleton.templateKeys, null, 0);
-
-        if (!replaced) return { ok: false, entries: summarizeTemplateBody(text).entries, status: 0, replaced: 0 };
-
-        const headers = { 'Content-Type': 'application/json' };
-
-        Object.keys(csrfHeaders).forEach(name => {
-            headers[name] = csrfHeaders[name];
-        });
-
-        const posted = await fetchFn(postUrl, {
-            method: 'POST',
-            credentials: 'include',
-            headers: headers,
-            body: JSON.stringify(data)
-        });
-        const again = await fetchFn(postUrl, { credentials: 'include' });
-        const savedText = again && typeof again.text === 'function' ? await again.text() : '';
-
-        return {
-            ok: !!(posted && (posted.ok || posted.status === 204)),
-            status: posted && posted.status || 0,
-            entries: summarizeTemplateBody(savedText).entries,
-            replaced: replaced
-        };
+    async function replayLearnedSave() {
+        return { ok: false, entries: [], status: 0, replaced: 0 };
     }
 
     function bodyToText(body) {
@@ -1689,14 +1652,6 @@
 
                 rememberRequestHeaders(init && init.headers);
                 rememberObservedUrl(url);
-                if (String(method).toUpperCase() !== 'GET' && shouldBlockOakSave(body)) {
-                    return Promise.resolve({
-                        ok: false,
-                        status: 499,
-                        text: function () { return Promise.resolve(''); },
-                        clone: function () { return this; }
-                    });
-                }
                 const result = originalFetch.apply(this, arguments);
                 const tracked = result && typeof result.then === 'function' ? result : Promise.resolve(result);
 
@@ -1707,6 +1662,9 @@
                         response.clone().text().then(text => learnFromResponse(url, text)).catch(() => {});
                     }
                     noteTemplatePost(method, url, body, status);
+                    if (!scriptTemplatePost && status >= 200 && status < 300 && isPatientCheckTemplatesPost(method, url)) {
+                        verifyManualSave(url, bodyToText(body));
+                    }
                 }, () => {
                     noteTemplatePost(method, url, body, 0);
                 });
@@ -1724,16 +1682,14 @@
             XHR.prototype.send = function (body) {
                 const info = this.__chartcheckTemplate || {};
 
-                if (String(info.method || 'GET').toUpperCase() !== 'GET' && shouldBlockOakSave(body)) {
-                    try { this.abort(); } catch (err) {}
-                    return;
-                }
-
                 this.addEventListener('loadend', () => {
                     const method = info.method || 'GET';
 
                     if (String(method).toUpperCase() === 'GET') learnFromResponse(info.url, this.responseText || '');
                     else noteTemplatePost(method, info.url, body, this.status);
+                    if (!scriptTemplatePost && this.status >= 200 && this.status < 300 && isPatientCheckTemplatesPost(method, info.url)) {
+                        verifyManualSave(info.url, bodyToText(body));
+                    }
                 });
                 return originalSend.apply(this, arguments);
             };
@@ -2637,67 +2593,279 @@
         });
     }
 
-    async function postCurrentCourseTemplates(templateName, selects, courseNumber) {
-        learnIdsFromPageSelects();
-        (selects || []).forEach(learnIdsFromSelect);
+    async function postCurrentCourseTemplates() {
+        return { ok: false, fallback: false, note: '' };
+    }
 
-        const courseLabel = courseNumber != null ? 'C' + courseNumber : 'course ?';
-        const resolved = planSerialsForDropdowns(courseNumber, (selects || []).length);
-        const templateId = targetTemplateId(templateName, selects);
-        const postUrl = patientCheckTemplatesUrl();
+    function isPatientCheckTemplatesPost(method, url) {
+        if (String(method || '').toUpperCase() !== 'POST') return false;
 
-        if (resolved.missing) return { ok: false, fallback: true, note: resolved.missing };
-        if (!templateId) return { ok: false, fallback: true, note: 'Cannot post: template id not found for ' + templateName };
-        if (!postUrl) return { ok: false, fallback: true, note: 'Cannot post: patient check-templates url not found' };
+        const path = String(url || '').split('#')[0].split('?')[0];
 
-        const body = buildCourseTemplateBody(templateId, resolved.plans);
+        return /\/weekly-check\/api\/ncalradonc\/patient\/[^/]+\/check-templates\/?$/i.test(path);
+    }
 
-        if (!body) return { ok: false, fallback: true, note: 'planSer missing for ' + courseLabel + ' #1' };
+    function patientUrlFromCheckTemplates(url) {
+        const path = String(url || '').split('#')[0].split('?')[0];
 
+        if (!isPatientCheckTemplatesPost('POST', path)) return '';
+
+        return path.replace(/\/check-templates\/?$/i, '');
+    }
+
+    function planSersFromBody(text) {
+        let data = null;
+
+        try {
+            data = JSON.parse(String(text || ''));
+        } catch (err) {
+            data = null;
+        }
+
+        if (!Array.isArray(data)) return [];
+
+        const serials = [];
+
+        data.forEach(item => {
+            if (item && typeof item.planSer === 'number' && item.planSer > 0) serials.push(item.planSer);
+        });
+
+        return serials;
+    }
+
+    function collectPlanTemplates(text) {
+        let data = null;
+
+        try {
+            data = JSON.parse(String(text || ''));
+        } catch (err) {
+            data = null;
+        }
+
+        const found = [];
+
+        function walk(node, depth, budget) {
+            if (!node || typeof node !== 'object' || depth > 8 || budget.left <= 0) return;
+            if (budget.seen.has(node)) return;
+            budget.seen.add(node);
+            budget.left--;
+
+            if (Array.isArray(node)) {
+                node.forEach(item => walk(item, depth + 1, budget));
+                return;
+            }
+
+            let planSer = 0;
+            let name = '';
+            let uuid = '';
+
+            Object.keys(node).forEach(field => {
+                const value = node[field];
+                const lower = String(field).toLowerCase();
+
+                if ((lower === 'planser' || lower === 'planserial' || lower === 'planid') && typeof value === 'number' && value > 0) {
+                    planSer = value;
+                }
+                if (typeof value === 'string' && knownTemplateName(value)) name = knownTemplateName(value);
+                if (typeof value === 'string' && isUuid(value) && /template/i.test(field)) uuid = value;
+            });
+
+            const resolved = name || templateNameForId(uuid);
+            const family = templateFamilyShort(resolved);
+
+            if (planSer > 0 && family) found.push({ planSer: planSer, family: family, name: resolved });
+
+            Object.keys(node).forEach(key => {
+                if (node[key] && typeof node[key] === 'object') walk(node[key], depth + 1, budget);
+            });
+        }
+
+        if (data) walk(data, 0, { left: 400, seen: new Set() });
+
+        return found;
+    }
+
+    function matchSavedPlanRows(text, planSers, courseNumber) {
+        const found = collectPlanTemplates(text);
+        const wanted = (planSers || []).filter(value => typeof value === 'number' && value > 0);
+
+        if (!wanted.length || found.length < wanted.length) {
+            return { matched: false, rows: found.length, entries: [] };
+        }
+
+        const entries = [];
+        let hits = 0;
+
+        wanted.forEach(ser => {
+            const hit = found.find(row => row.planSer === ser);
+
+            if (!hit) return;
+            hits++;
+            entries.push({ course: courseNumber, family: hit.family, name: hit.name });
+        });
+
+        if (hits !== wanted.length) return { matched: false, rows: found.length, entries: [] };
+
+        return { matched: true, rows: found.length, entries: entries };
+    }
+
+    function saveResultNote(entries, courseNumber, intentFamily) {
+        if (intentFamily) return savedVerdict(entries, courseNumber, intentFamily) || 'save seen, read not matched';
+
+        const families = (entries || []).map(entry => entry && entry.family).filter(Boolean);
+
+        if (!families.length) return 'save seen, read not matched';
+        if (families.indexOf('OAK') >= 0) return savedVerdict(entries, courseNumber, 'ROS') || 'save seen, read not matched';
+
+        const intent = families[0] === 'RCO' ? 'RCO' : 'ROS';
+
+        return savedVerdict(entries, courseNumber, intent) || 'save seen, read not matched';
+    }
+
+    function verifyManualSave(url, text) {
+        const planSers = planSersFromBody(text);
+        const patientUrl = patientUrlFromCheckTemplates(url);
+        const courseNumber = highlightCourseNumber;
+        const intentFamily = highlightIntentFamily;
         const win = pageWindow();
         const fetchFn = win && typeof win.fetch === 'function' ? win.fetch : null;
 
-        if (!fetchFn) return { ok: false, fallback: true, note: 'Cannot post: page fetch not found' };
+        try { stopSaveHighlight(); } catch (err) {}
 
-        const headers = { 'Content-Type': 'application/json' };
+        if (!patientUrl || !fetchFn || !planSers.length) {
+            setReviewNote('save seen, read not matched', '');
+            return;
+        }
 
-        Object.keys(csrfHeaders).forEach(name => {
-            headers[name] = csrfHeaders[name];
+        fetchFn(patientUrl, { credentials: 'include' }).then(response => {
+            if (!response || typeof response.text !== 'function') return '';
+
+            return response.text();
+        }).then(body => {
+            const read = matchSavedPlanRows(body || '', planSers, courseNumber);
+
+            if (!read.matched) {
+                setReviewNote('save seen, read not matched', '');
+                return;
+            }
+
+            setReviewNote(saveResultNote(read.entries, courseNumber, intentFamily), '');
+        }).catch(() => {
+            setReviewNote('save seen, read not matched', '');
         });
+    }
 
-        let posted;
+    function installSaveHighlightStyle(el) {
+        const doc = (el && el.ownerDocument) || (typeof document !== 'undefined' ? document : null);
 
-        try {
-            scriptTemplatePost = true;
-            posted = await fetchFn(postUrl, {
-                method: 'POST',
-                credentials: 'include',
-                headers: headers,
-                body: JSON.stringify(body)
+        if (!doc || typeof doc.createElement !== 'function') return;
+
+        const root = el && typeof el.getRootNode === 'function' ? el.getRootNode() : doc;
+        const host = root && root.nodeType === 11 ? root : (doc.head || doc.documentElement);
+
+        if (!host || typeof host.appendChild !== 'function') return;
+        if (host.getElementById && host.getElementById('chartcheck-save-highlight-style')) return;
+        if (host.querySelector && host.querySelector('#chartcheck-save-highlight-style')) return;
+
+        const style = doc.createElement('style');
+
+        style.id = 'chartcheck-save-highlight-style';
+        style.textContent = '@keyframes chartcheck-save-pulse{0%{outline-color:#ff2d2d}50%{outline-color:#ffe14a}100%{outline-color:#ff2d2d}}'
+            + '.chartcheck-save-highlight{outline:4px solid #ff2d2d !important;outline-offset:3px !important;'
+            + 'animation:chartcheck-save-pulse .8s ease-in-out infinite !important;z-index:2147483646 !important;}';
+        host.appendChild(style);
+    }
+
+    let saveHighlightTimer = 0;
+    let saveHighlightYesSeen = false;
+    const saveHighlightNodes = [];
+
+    function clearSaveHighlight() {
+        saveHighlightNodes.slice().forEach(el => {
+            try {
+                if (el && el.classList) el.classList.remove('chartcheck-save-highlight');
+            } catch (err) {}
+        });
+        saveHighlightNodes.length = 0;
+    }
+
+    function markSaveHighlight(el) {
+        if (!el || !el.classList) return;
+        installSaveHighlightStyle(el);
+        if (saveHighlightNodes.indexOf(el) < 0) {
+            el.classList.add('chartcheck-save-highlight');
+            saveHighlightNodes.push(el);
+        }
+        if (el.__chartcheckHighlightClick) return;
+
+        el.__chartcheckHighlightClick = true;
+        el.addEventListener('click', function () {
+            try { el.classList.remove('chartcheck-save-highlight'); } catch (err) {}
+
+            const at = saveHighlightNodes.indexOf(el);
+
+            if (at >= 0) saveHighlightNodes.splice(at, 1);
+
+            const text = el.textContent ? el.textContent.trim() : '';
+
+            if (text === 'Yes, update') stopSaveHighlight();
+        }, true);
+    }
+
+    function findApplyUpdateButton() {
+        const buttons = findButtons();
+        const named = buttons.filter(item => item && item.textContent && item.textContent.trim() === 'Apply Check Templates Update');
+
+        return named.find(item => !item.disabled) || named[0] || null;
+    }
+
+    function stopSaveHighlight() {
+        if (saveHighlightTimer) {
+            clearInterval(saveHighlightTimer);
+            saveHighlightTimer = 0;
+        }
+
+        clearSaveHighlight();
+        saveHighlightYesSeen = false;
+    }
+
+    function tickSaveHighlight() {
+        const yes = findElementByText('Yes, update');
+
+        if (yes) {
+            saveHighlightYesSeen = true;
+            saveHighlightNodes.slice().forEach(el => {
+                if (el !== yes) {
+                    try { if (el && el.classList) el.classList.remove('chartcheck-save-highlight'); } catch (err) {}
+                }
             });
-        } catch (err) {
-            return { ok: false, fallback: true, note: 'Cannot post: check-templates request failed' };
+            for (let i = saveHighlightNodes.length - 1; i >= 0; i--) {
+                if (saveHighlightNodes[i] !== yes) saveHighlightNodes.splice(i, 1);
+            }
+            markSaveHighlight(yes);
+            return;
         }
 
-        const status = posted && posted.status || 0;
-
-        if (status < 200 || status >= 300) {
-            return { ok: false, fallback: true, note: 'Direct POST status ' + status + '. Posted ' + body.length + ' plans' };
+        if (saveHighlightYesSeen) {
+            stopSaveHighlight();
+            return;
         }
 
-        let entries = [];
+        const apply = findApplyUpdateButton();
 
-        try {
-            const again = await fetchFn(postUrl, { credentials: 'include' });
-            const savedText = again && typeof again.text === 'function' ? await again.text() : '';
+        if (apply) markSaveHighlight(apply);
+    }
 
-            learnFromResponse(postUrl, savedText);
-            entries = entriesFromTemplatePost(savedText, courseNumber);
-        } catch (err) {
-            entries = [];
+    function startSaveHighlight() {
+        installSaveHighlightStyle();
+        if (saveHighlightTimer) {
+            clearInterval(saveHighlightTimer);
+            saveHighlightTimer = 0;
         }
-
-        return { ok: true, fallback: false, posted: body.length, entries: entries, note: 'Posted ' + body.length + ' plans' };
+        clearSaveHighlight();
+        saveHighlightYesSeen = false;
+        tickSaveHighlight();
+        saveHighlightTimer = setInterval(tickSaveHighlight, 250);
     }
 
     async function applyClickedTemplate(templateName) {
@@ -2710,235 +2878,83 @@
             setReviewNote(message, '');
         }
 
-        if (!selects.length) {
-            warn(TEMPLATE_NOT_LOADED_WARNING);
-            return false;
-        }
-
-        const picks = selects.map(select => findTemplateOption(select, templateName));
-
-        if (picks.some(pick => !pick || pick.ambiguous)) {
-            warn(templateChoiceWarning(selects));
-            return false;
-        }
-
-        function writeAll(robust) {
-            return selects.map((select, index) => {
-                const text = chooseOptionLikeUser(select, picks[index].index);
-
-                return {
-                    text: text,
-                    course: targets[index] && targets[index].courseName
-                };
-            });
-        }
-
-        const watcher = createSaveWatcher();
-        let setRows = [];
-        let applied = false;
-        let yes = false;
-        let attempt = 1;
-        let clickNote = '';
-
         try {
-            scriptTemplatePost = true;
-            watcher.install();
-            setRows = writeAll(false);
-
-            if (setRows.some((row, index) => row.text !== picks[index].text || !optionMatchesIntent(row.text, templateIntent(templateName)))) {
-                warn(templateMismatchWarning(setRows[0] && setRows[0].text) + ' ' + templateSaveDiagnostic(setRows, [], [], [], false, false, 'No save request was sent', '', 1));
+            if (!selects.length) {
+                warn(TEMPLATE_NOT_LOADED_WARNING);
                 return false;
             }
 
-            const at0 = currentTemplateRows();
-            await sleep(TEMPLATE_READ_MS);
-            const at1 = currentTemplateRows();
-            const textsOf = rows => (rows || []).map(row => row && row.text);
-            const earlyMiss = readingsIncludeOak([textsOf(at0), textsOf(at1)])
-                || !textsMatchIntent(textsOf(at0), templateName)
-                || !textsMatchIntent(textsOf(at1), templateName);
-            let replayResult = null;
-            let directNote = '';
-            const direct = await postCurrentCourseTemplates(templateName, selects, highestCourseNumber(setRows));
+            const picks = selects.map(select => findTemplateOption(select, templateName));
 
-            if (direct && direct.ok) {
-                replayResult = { entries: direct.entries || [], ok: true };
-                applied = true;
-                yes = true;
-                directNote = direct.note || '';
-            } else if (direct && direct.note) {
-                directNote = direct.note;
-            }
-
-            const planMissing = !!(direct && direct.note && String(direct.note).indexOf('planSer missing') === 0);
-
-            if (!planMissing && loadTemplateSkeleton() && patientCheckTemplatesUrl() && !(direct && direct.ok)) {
-                replayResult = await replayLearnedSave(templateName, highestCourseNumber(setRows));
-            }
-
-            async function commit(robust) {
-                const rows = [];
-
-                for (let index = 0; index < selects.length; index++) {
-                    let text = chooseOptionLikeUser(selects[index], picks[index].index);
-                    let registered = false;
-
-                    for (let wait = 0; wait < 10 && !registered; wait++) {
-                        const shown = selectedTemplateText(selects[index]);
-
-                        if (optionMatchesIntent(shown, templateIntent(templateName))) {
-                            text = shown;
-                            registered = true;
-                            break;
-                        }
-
-                        await sleep(100);
-                    }
-
-                    if (!registered) {
-                        text = chooseOptionLikeUser(selects[index], picks[index].index);
-                        const shown = selectedTemplateText(selects[index]);
-
-                        if (optionMatchesIntent(shown, templateIntent(templateName))) {
-                            text = shown;
-                            registered = true;
-                        }
-                    }
-
-                    rows.push({
-                        text: text,
-                        course: targets[index] && targets[index].courseName,
-                        registered: registered
-                    });
-                }
-
-                setRows = rows;
-
-                if (rows.some(row => !row.registered)) {
-                    const index = rows.findIndex(row => !row.registered);
-                    const label = courseNoteLabel(rows[index] && rows[index].course);
-
-                    return {
-                        applied: false,
-                        yes: false,
-                        cancelled: false,
-                        note: 'selection did not register for ' + label + ' #' + (index + 1)
-                    };
-                }
-
-                blockOakSave = true;
-                oakSaveBlocked = false;
-                oakSaveBlockedText = '';
-
-                const didApply = await clickApplyUpdate(robust);
-
-                if (oakSaveBlocked) {
-                    blockOakSave = false;
-                    cancelTemplateDialog();
-                    return {
-                        applied: didApply,
-                        yes: false,
-                        cancelled: true,
-                        note: oakBlockedNote(oakSaveBlockedText, highestCourseNumber(rows))
-                    };
-                }
-
-                let didYes = false;
-
-                if (didApply) didYes = (await clickYesUpdate(robust)) === true;
-
-                if (oakSaveBlocked) {
-                    blockOakSave = false;
-                    cancelTemplateDialog();
-                    return {
-                        applied: didApply,
-                        yes: false,
-                        cancelled: true,
-                        note: oakBlockedNote(oakSaveBlockedText, highestCourseNumber(rows))
-                    };
-                }
-
-                blockOakSave = false;
-                if (didYes) await waitForYesDialogToClose();
-                await waitForSaveIdle(watcher);
-                return { applied: didApply, yes: didYes, cancelled: false, note: '' };
-            }
-
-            const resourceWatch = watchPageResources();
-
-            if (!replayResult && !earlyMiss) {
-                const first = await commit(false);
-
-                applied = first.applied;
-                yes = first.yes;
-                if (first.note) clickNote = first.note;
-
-                const sawRequest = watcher.writes().length > 0 || resourceWatch.seen().length > 0;
-
-                if (!first.cancelled && (!sawRequest || scriptPostIsStale(templateIntent(templateName).site))) {
-                    attempt = 2;
-                    const second = await commit(true);
-
-                    applied = second.applied;
-                    yes = second.yes;
-                    if (second.note) clickNote = second.note;
-                }
-            }
-
-            await sleep(TEMPLATE_PERSIST_MS);
-            const at3 = currentTemplateRows();
-            const site = patientSiteSafe();
-            const saveReport = formatSaveReport(watcher.writes());
-            const targetCourse = highestCourseNumber(setRows);
-            const savedEntries = replayResult && replayResult.entries && replayResult.entries.length
-                ? replayResult.entries
-                : await readSavedEntries(watcher.writes().concat(watcher.gets()), watcher.fetchSaved, targetCourse);
-            const verdict = savedVerdict(savedEntries, targetCourse, templateIntent(templateName).site);
-            const savedRead = await readSavedTemplate(watcher.gets(), watcher.fetchSaved);
-            const resourceReport = formatResourceReport(resourceWatch.stop());
-            const dialogGone = !findElementByText('Yes, update');
-            const clickReport = 'Hooks: ' + hookScopeName()
-                + '. ' + resourceReport
-                + '. Apply: ' + describeControl(clickRecord().apply)
-                + '. Yes: ' + describeControl(clickRecord().yes)
-                + '. ' + (dialogGone ? 'Yes dialog gone' : 'Yes dialog still open');
-            const postCompare = formatPostCompare();
-            const diagnostic = templateSaveDiagnostic(setRows, at0, at1, at3, applied, yes, saveReport, savedRead, attempt)
-                + (postCompare ? ' ' + postCompare + '.' : '')
-                + ' ' + clickReport;
-            const oak = readingsIncludeOak([textsOf(at0), textsOf(at1), textsOf(at3)]);
-            const stuck = oak
-                || !textsMatchIntent(textsOf(at0), templateName)
-                || !textsMatchIntent(textsOf(at3), templateName);
-            const lead = verdict || (stuck ? '' : TEMPLATE_NOT_CONFIRMED_WARNING);
-
-            if (stuck) {
-                const shown = (at3[0] && at3[0].text) || (at0[0] && at0[0].text) || '';
-                const prefix = verdict || (oak
-                    ? templateStillOakWarning(site)
-                    : templateMismatchWarning(shown) + ' It was not saved.');
-
-                warn(prefix + ' ' + diagnostic + (directNote ? ' ' + directNote + '.' : '') + (clickNote ? ' ' + clickNote : '') + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
+            if (picks.some(pick => !pick || pick.ambiguous)) {
+                warn(templateChoiceWarning(selects));
                 return false;
             }
 
-            warn((lead || TEMPLATE_NOT_CONFIRMED_WARNING) + ' ' + diagnostic + (directNote ? ' ' + directNote + '.' : '') + (clickNote ? ' ' + clickNote : '') + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
-            return applied && yes && watcher.writes().length > 0;
+            const intent = templateIntent(templateName);
+
+            highlightIntentFamily = intent.site || '';
+
+            const seen = {};
+            const oakSlots = [];
+            const ready = [];
+
+            for (let index = 0; index < selects.length; index++) {
+                let text = chooseOptionLikeUser(selects[index], picks[index].index);
+                let registered = false;
+
+                for (let wait = 0; wait < 10 && !registered; wait++) {
+                    const shown = selectedTemplateText(selects[index]);
+
+                    if (shown && optionMatchesIntent(shown, intent) && !isOakTemplateDefault(shown)) {
+                        text = shown;
+                        registered = true;
+                        break;
+                    }
+
+                    await sleep(100);
+                }
+
+                if (!registered) {
+                    text = chooseOptionLikeUser(selects[index], picks[index].index);
+                    const shown = selectedTemplateText(selects[index]);
+
+                    if (shown && optionMatchesIntent(shown, intent) && !isOakTemplateDefault(shown)) {
+                        text = shown;
+                        registered = true;
+                    }
+                }
+
+                const course = targets[index] && targets[index].courseName;
+                const label = courseNoteLabel(course);
+
+                seen[label] = (seen[label] || 0) + 1;
+
+                const slot = label + ' #' + seen[label];
+                const family = templateFamilyShort(text) || 'OAK';
+                const stale = controlModelStale(selects[index], intent.site);
+
+                ready.push(slot + ' ' + family);
+                if (!registered || isOakTemplateDefault(text) || stale) oakSlots.push(slot);
+            }
+
+            highlightCourseNumber = highestCourseNumber(targets.map(item => ({ course: item && item.courseName })));
+
+            const lines = [];
+
+            if (oakSlots.length) {
+                lines.push(oakSlots.map(slot => 'Row ' + slot + ' still OAK, pick it by hand').join(' '));
+                lines.push('Highlighted Apply.');
+            } else {
+                lines.push('Highlighted Apply. ' + ready.join(', '));
+            }
+
+            warn(lines.filter(Boolean).slice(0, 3).join('\n'));
+            startSaveHighlight();
+            return oakSlots.length === 0;
         } catch (err) {
-            let name = 'error';
-
-            try {
-                name = err && err.name ? String(err.name).replace(/[^A-Za-z]/g, '') : 'error';
-            } catch (ignore) {
-                name = 'error';
-            }
-
-            warn('Template shown but not confirmed saved. No save request was sent. ' + (name || 'error') + '.');
+            warn('Save not sent');
             return false;
-        } finally {
-            scriptTemplatePost = false;
-            blockOakSave = false;
-            if (watcher && watcher.restore) watcher.restore();
         }
     }
 
