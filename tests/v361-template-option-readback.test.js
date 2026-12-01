@@ -23,9 +23,9 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.66', /@version\s+3\.66\b/.test(src));
-ok('no leftover 3.65', !/\b3\.65\b/.test(src));
-ok('manual apply re-reads after the page settles and after Yes, update', /async function applyClickedTemplate\([\s\S]*?await sleep\(TEMPLATE_SETTLE_MS\);[\s\S]*?currentTemplateTexts\(\)[\s\S]*?Apply Check Templates Update[\s\S]*?await clickYesUpdate\(\);[\s\S]*?await sleep\(TEMPLATE_SETTLE_MS\);[\s\S]*?currentTemplateTexts\(\)/.test(src));
+ok('@version 3.67', /@version\s+3\.67\b/.test(src));
+ok('no leftover 3.66', !/\b3\.66\b/.test(src));
+ok('manual apply reads at 0s, 1s, and 3s and awaits Yes, update', /async function applyClickedTemplate\([\s\S]*?currentTemplateTexts\(\)[\s\S]*?await sleep\(TEMPLATE_READ_MS\);[\s\S]*?currentTemplateTexts\(\)[\s\S]*?clickApplyUpdate\(\)[\s\S]*?await clickYesUpdate\(\)[\s\S]*?await sleep\(TEMPLATE_PERSIST_MS\);[\s\S]*?currentTemplateTexts\(\)/.test(src));
 ok('selection never assigns select.value', !src.split('\n').some(line => /select\.value\s*=(?!=)/.test(line)));
 
 const helpers = new Function(
@@ -38,6 +38,7 @@ const helpers = new Function(
     + fn('templateChoiceWarning')
     + fn('templateMismatchWarning')
     + fn('selectedTemplateText')
+    + fn('fireSelectEvent')
     + fn('writeTemplateOption')
     + fn('selectExactTemplateOption')
     + fn('textsMatchIntent')

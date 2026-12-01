@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.66
+// @version      3.67
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -753,7 +753,11 @@
     }
 
     const TEMPLATE_MISMATCH_WARNING = 'The check template did not switch to the chosen template. It was not applied.';
-    const TEMPLATE_SETTLE_MS = 750;
+    const TEMPLATE_NOT_CONFIRMED_WARNING = 'Template shown but not confirmed saved.';
+    const TEMPLATE_NOT_LOADED_WARNING = 'Template not loaded. The current course check template did not appear. Review is stopped.';
+    const TEMPLATE_UNVERIFIED_WARNING = 'Template needed / cannot verify template';
+    const TEMPLATE_READ_MS = 1000;
+    const TEMPLATE_PERSIST_MS = 3000;
 
     function templateIntent(templateName) {
         const name = String(templateName || '');
@@ -845,10 +849,32 @@
 
     // selectedIndex only. select.value would select the first option
     // with the same value, which is OAK when OAK is listed first.
+    // input and change are both dispatched so the page's own handler
+    // sees the same events as a selection made in the dropdown.
+    function fireSelectEvent(select, type) {
+        if (!select || typeof select.dispatchEvent !== 'function' || typeof Event !== 'function') {
+            return;
+        }
+
+        let event;
+
+        try {
+            event = new Event(type, { bubbles: true, composed: true });
+        } catch (err) {
+            return;
+        }
+
+        select.dispatchEvent(event);
+    }
+
     function writeTemplateOption(select, index) {
         if (!select || index < 0 || !select.options || !select.options[index]) {
             return '';
         }
+
+        Array.from(select.options).forEach((option, optionIndex) => {
+            if (option) option.selected = optionIndex === index;
+        });
 
         select.selectedIndex = index;
 
@@ -856,9 +882,8 @@
             select.selectedIndex = index;
         }
 
-        if (typeof select.dispatchEvent === 'function' && typeof Event === 'function') {
-            select.dispatchEvent(new Event('change', { bubbles: true }));
-        }
+        fireSelectEvent(select, 'input');
+        fireSelectEvent(select, 'change');
 
         return selectedTemplateText(select);
     }
@@ -888,6 +913,58 @@
         return list.every(text => optionMatchesIntent(text, templateIntent(templateName)));
     }
 
+    function joinTemplateTexts(texts) {
+        const list = (texts || []).map(text => normalizeText(text)).filter(Boolean);
+
+        return list.length ? list.join(', ') : 'blank';
+    }
+
+    function templateSaveDiagnostic(setText, at0, at1, at3, applied, yes) {
+        return 'Set ' + (normalizeText(setText) || 'blank')
+            + '. Read 0s ' + joinTemplateTexts(at0)
+            + ', 1s ' + joinTemplateTexts(at1)
+            + ', 3s ' + joinTemplateTexts(at3)
+            + '. Apply ' + (applied ? 'clicked' : 'not clicked')
+            + '. Yes ' + (yes ? 'clicked' : 'not clicked') + '.';
+    }
+
+    function templateStillOakWarning(site) {
+        if (site === 'roseville') {
+            return 'The check template is still OAK. Change it to the ROS template. It was not saved.';
+        }
+
+        if (site === 'rancho') {
+            return 'The check template is still OAK. Change it to the RCO template. It was not saved.';
+        }
+
+        return 'The check template is still OAK. Change it to the RCO or ROS template. It was not saved.';
+    }
+
+    function readingsIncludeOak(lists) {
+        return (lists || []).some(list => (
+            (list || []).some(text => isOakTemplateDefault(text))
+        ));
+    }
+
+    function patientSiteSafe() {
+        try {
+            return detectPatientSite();
+        } catch (err) {
+            return '';
+        }
+    }
+
+    // The Apply button can stay disabled until the page handles input/change.
+    async function clickApplyUpdate() {
+        for (let i = 0; i < 8; i++) {
+            if (clickButtonByText('Apply Check Templates Update')) return true;
+
+            await sleep(250);
+        }
+
+        return false;
+    }
+
     async function applyClickedTemplate(templateName) {
         const assessment = readCurrentCourseAssessment();
         const current = assessment && assessment.current ? assessment.current : [];
@@ -910,38 +987,53 @@
         }
 
         const written = selects.map((select, index) => writeTemplateOption(select, picks[index].index));
+        const setText = written[0] || (picks[0] && picks[0].text) || '';
 
         if (written.some((text, index) => text !== picks[index].text || !optionMatchesIntent(text, templateIntent(templateName)))) {
-            warn(templateMismatchWarning(written[0]));
+            warn(templateMismatchWarning(written[0]) + ' ' + templateSaveDiagnostic(setText, written, [], []));
             return false;
         }
 
-        await sleep(TEMPLATE_SETTLE_MS);
+        // 0s and 1s read the dropdown. That is not the saved record.
+        const at0 = currentTemplateTexts();
+        await sleep(TEMPLATE_READ_MS);
+        const at1 = currentTemplateTexts();
+        const earlyMiss = readingsIncludeOak([at0, at1])
+            || !textsMatchIntent(at0, templateName)
+            || !textsMatchIntent(at1, templateName);
+        let applied = false;
+        let yes = false;
 
-        const settled = currentTemplateTexts();
+        if (!earlyMiss) {
+            applied = await clickApplyUpdate();
+            if (applied) yes = (await clickYesUpdate()) === true;
+        }
 
-        if (!textsMatchIntent(settled, templateName)) {
-            warn(templateMismatchWarning(settled[0]));
+        await sleep(TEMPLATE_PERSIST_MS);
+        const at3 = currentTemplateTexts();
+        const site = patientSiteSafe();
+        const diagnostic = templateSaveDiagnostic(setText, at0, at1, at3, applied, yes);
+        const oak = readingsIncludeOak([at0, at1, at3]);
+        const stuck = oak
+            || !textsMatchIntent(at0, templateName)
+            || !textsMatchIntent(at3, templateName);
+
+        if (stuck) {
+            const shown = (at3 && at3[0]) || (at0 && at0[0]) || '';
+            const lead = oak
+                ? templateStillOakWarning(site)
+                : templateMismatchWarning(shown) + ' It was not saved.';
+
+            warn(lead + ' ' + diagnostic);
             return false;
         }
 
-        if (clickButtonByText('Apply Check Templates Update')) {
-            await clickYesUpdate();
-            await sleep(TEMPLATE_SETTLE_MS);
-
-            const afterUpdate = currentTemplateTexts();
-
-            if (!textsMatchIntent(afterUpdate, templateName)) {
-                warn(templateMismatchWarning(afterUpdate[0]));
-                return false;
-            }
-        }
-
-        return true;
+        // A matching dropdown is only the on-screen value. Reloading the
+        // chart is what shows the saved record, and this script does not
+        // reload it. Say so whenever that saved record was not confirmed.
+        warn(TEMPLATE_NOT_CONFIRMED_WARNING + ' ' + diagnostic);
+        return applied && yes;
     }
-
-    const TEMPLATE_NOT_LOADED_WARNING = 'Template not loaded. The current course check template did not appear. Review is stopped.';
-    const TEMPLATE_UNVERIFIED_WARNING = 'Template needed / cannot verify template';
 
     function oakTemplateWarning(site) {
         if (site === 'rancho') {

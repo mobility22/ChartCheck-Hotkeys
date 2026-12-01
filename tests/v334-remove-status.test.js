@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.66', /@version\s+3\.66\b/.test(src));
-ok('no leftover 3.65', !/\b3\.65\b/.test(src));
+ok('@version 3.67', /@version\s+3\.67\b/.test(src));
+ok('no leftover 3.66', !/\b3\.66\b/.test(src));
 ok('debug status line element is gone', !src.includes('chartcheck-template-status') && !src.includes('templateStatus'));
 ok('debug status helpers are gone', !src.includes('updateTemplateStatusLine') && !src.includes('formatTemplateStatus') && !src.includes('siteStatusCode'));
 ok('debug status CSS is gone', !src.includes('chartcheck-template-status'));
