@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.76', /@version\s+3\.76\b/.test(src));
-ok('no leftover 3.75', !/\b3\.75\b/.test(src));
+ok('@version 3.77', /@version\s+3\.77\b/.test(src));
+ok('no leftover 3.76', !/\b3\.76\b/.test(src));
 ok('manual Q highlights rows and does not click Apply', (() => {
     const start = src.indexOf('async function applyClickedTemplate(');
     const end = src.indexOf('function oakTemplateWarning', start);
@@ -46,8 +46,7 @@ const helpers = new Function(
     + fn('isOakTemplateDefault')
     + fn('rowNeedsTemplate')
     + fn('guidePickNote')
-    + fn('textsMatchIntent')
-    + '\nreturn { rowNeedsTemplate, guidePickNote, templateChoiceWarning, templateMismatchWarning, textsMatchIntent, selectedTemplateText, findTemplateOption };'
+    + '\nreturn { rowNeedsTemplate, guidePickNote, templateChoiceWarning, templateMismatchWarning, selectedTemplateText, findTemplateOption };'
 )();
 
 ok('read-back helpers extract', typeof helpers.rowNeedsTemplate === 'function' && typeof helpers.guidePickNote === 'function');
@@ -77,9 +76,9 @@ ok('W still needs a row that is not the SBRT template', helpers.rowNeedsTemplate
 const none = makeSelect(['OAK_standard', 'ROS_Standard'], 0);
 ok('the warning lists template option names and nothing else', helpers.templateChoiceWarning([none]) === 'No matching template option. Nothing was changed. Choices: OAK_standard, ROS_Standard');
 ok('a row still showing OAK still needs the template', helpers.rowNeedsTemplate('OAK_standard', 'RCO_Standard') === true);
-ok('OAK is not an acceptable read-back for RCO Standard', helpers.textsMatchIntent(['OAK_standard'], 'RCO_Standard') === false);
+ok('OAK still needs RCO Standard', helpers.rowNeedsTemplate('OAK_standard', 'RCO_Standard') === true);
 ok('the mismatch warning names the OAK template', helpers.templateMismatchWarning('OAK_standard') === 'The check template is OAK_standard, not the chosen template.');
-ok('a settled RCO option passes the read-back', helpers.textsMatchIntent(['RCO_Standard (new)'], 'RCO_Standard') === true);
+ok('a shown RCO option does not need another pick', helpers.rowNeedsTemplate('RCO_Standard (new)', 'RCO_Standard') === false);
 ok('OAK is never a Standard match', helpers.findTemplateOption(makeSelect(['OAK_standard', 'OAK_RCO_Standard'], 0), 'RCO_Standard') == null);
 
 if (failed) {

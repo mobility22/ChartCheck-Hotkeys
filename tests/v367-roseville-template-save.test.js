@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.76', /@version\s+3\.76\b/.test(src));
-ok('no leftover 3.75', !/\b3\.75\b/.test(src));
+ok('@version 3.77', /@version\s+3\.77\b/.test(src));
+ok('no leftover 3.76', !/\b3\.76\b/.test(src));
 ok('Q on Roseville asks for ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
 ok('Q does not write a template dropdown', (() => {
@@ -33,7 +33,7 @@ ok('Q does not write a template dropdown', (() => {
     const body = src.slice(start, end);
     return !/select\.value\s*=/.test(body) && !/selectedIndex\s*=/.test(body) && !/\.click\(/.test(body);
 })());
-ok('a matching dropdown is not treated as a saved record', src.includes('Template shown but not confirmed saved.'));
+ok('Q names the template to pick', src.includes("Pick ' + templateName + ': '"));
 
 const helpers = new Function(
     "const TEMPLATE_MISMATCH_WARNING = 'The check template did not switch to the chosen template. It was not applied.';\n"
@@ -107,8 +107,9 @@ const helpers = new Function(
     + "function markSaveHighlight() { S.marked = (S.marked || 0) + 1; }\n"
     + "function clearSaveHighlight() {}\n"
     + "function startSaveHighlight() { S.highlight = (S.highlight || 0) + 1; }\n"
-    + "let highlightCourseNumber = null;\n"
-    + "let highlightIntentFamily = '';\n"
+    + "let saveHighlightTimer = 0;\n"
+    + "let saveHighlightYesSeen = false;\n"
+    + "let guideRows = [];\n"
     + "let guideTemplateName = '';\n"
     + "let guideNoteText = '';\n"
     + "\nreturn { applyClickedTemplate, selectedTemplateText, setState(state) { S = state; } };"
