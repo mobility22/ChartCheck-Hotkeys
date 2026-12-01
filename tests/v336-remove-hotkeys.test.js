@@ -11,8 +11,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.73', /@version\s+3\.73\b/.test(src));
-ok('no leftover 3.72', !/\b3\.72\b/.test(src));
+ok('@version 3.74', /@version\s+3\.74\b/.test(src));
+ok('no leftover 3.73', !/\b3\.73\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
 ok('handleHotkeys is gone', !src.includes('function handleHotkeys') && !src.includes('handleHotkeys'));

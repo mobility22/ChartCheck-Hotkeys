@@ -26,16 +26,16 @@ function fn(name) {
 const ROS = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const OAK = '11111111-2222-4333-8444-555555555555';
 
-ok('@version 3.73', /@version\s+3\.73\b/.test(src));
-ok('no leftover 3.72', !/\b3\.72\b/.test(src));
+ok('@version 3.74', /@version\s+3\.74\b/.test(src));
+ok('no leftover 3.73', !/\b3\.73\b/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
-ok('the direct post uses the patient check-templates url', src.includes('patientCheckTemplatesUrl()') && src.includes('planSer missing for '));
+ok('Q highlights the save buttons instead of posting', src.includes('function startSaveHighlight(') && src.includes('Row ') && src.includes('still OAK, pick it by hand'));
 
-const applyStart = src.indexOf('async function commit(');
-const applyEnd = src.indexOf('const resourceWatch', applyStart);
-const commitSrc = applyStart >= 0 && applyEnd > applyStart ? src.slice(applyStart, applyEnd) : '';
-ok('each dropdown is selected before Apply', commitSrc.indexOf('chooseOptionLikeUser') >= 0 && commitSrc.indexOf('selectedTemplateText') > commitSrc.indexOf('chooseOptionLikeUser') && commitSrc.indexOf('clickApplyUpdate') > commitSrc.indexOf('selectedTemplateText'));
-ok('an OAK save is cancelled before Yes confirms it', commitSrc.indexOf('blockOakSave = true') >= 0 && commitSrc.indexOf('cancelTemplateDialog') > commitSrc.indexOf('blockOakSave = true') && commitSrc.indexOf('oakSaveBlocked') < commitSrc.indexOf('clickYesUpdate'));
+const applyStart = src.indexOf('async function applyClickedTemplate(');
+const applyEnd = src.indexOf('function oakTemplateWarning', applyStart);
+const applySrc = applyStart >= 0 && applyEnd > applyStart ? src.slice(applyStart, applyEnd) : '';
+ok('each current-course row is selected and Apply is not clicked', applySrc.indexOf('chooseOptionLikeUser') >= 0 && applySrc.indexOf('startSaveHighlight') > applySrc.indexOf('chooseOptionLikeUser') && applySrc.indexOf('clickApplyUpdate') < 0 && applySrc.indexOf('clickYesUpdate') < 0);
+ok('a row that stays OAK is left for the user', applySrc.indexOf('still OAK, pick it by hand') > 0);
 
 const helpers = new Function(
     "let lastCheckTemplatesUrl = '';\n"

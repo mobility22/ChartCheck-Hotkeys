@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.73', /@version\s+3\.73\b/.test(src));
-ok('no leftover 3.72', !/\b3\.72\b/.test(src));
+ok('@version 3.74', /@version\s+3\.74\b/.test(src));
+ok('no leftover 3.73', !/\b3\.73\b/.test(src));
 ok('Q on Roseville asks for ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
 ok('the first template write does not assign select.value', (() => {
@@ -93,7 +93,7 @@ const helpers = new Function(
     + "function formatPostCompare() { return S.postCompare || ''; }\n"
     + "function scriptPostIsStale() { return false; }\n"
     + "function highestCourseNumber() { return null; }\n"
-    + "function controlModelStale() { return false; }\n"
+    + "function controlModelStale() { return S.stale === true; }\n"
     + "function chooseOptionLikeUser(select, index) { return writeTemplateOption(select, index); }\n"
     + "function loadTemplateSkeleton() { return null; }\n"
     + "function replayLearnedSave() { return Promise.resolve(null); }\n"
@@ -103,9 +103,10 @@ const helpers = new Function(
     + "function describeControl(el) { return el ? 'stub' : 'none'; }\n"
     + "function clickRecord() { return { apply: null, yes: null }; }\n"
     + "function findElementByText() { return null; }\n"
-    + "let blockOakSave = false;\n"
-    + "let oakSaveBlocked = false;\n"
-    + "let oakSaveBlockedText = '';\n"
+    + "function templateFamilyShort(value) { const text = String(value || ''); if (/^OAK/i.test(text)) return 'OAK'; if (/^ROS/i.test(text)) return 'ROS'; if (/^RCO/i.test(text)) return 'RCO'; return ''; }\n"
+    + "function startSaveHighlight() { S.highlight = (S.highlight || 0) + 1; }\n"
+    + "let highlightCourseNumber = null;\n"
+    + "let highlightIntentFamily = '';\n"
     + "\nreturn { applyClickedTemplate, writeTemplateOption, writeTemplateOptionRobust, selectedTemplateText, setState(state) { S = state; } };"
 )();
 
@@ -168,47 +169,39 @@ function state(extra) {
     });
     helpers.setState(shownState);
     const shownResult = await helpers.applyClickedTemplate('ROS_Standard');
-    ok('Roseville Q with no save request is not confirmed and names the current course', shownResult === false && shownState.note.indexOf('Template shown but not confirmed saved.') === 0 && shownState.note.indexOf('Set C2 #1 ROS_Standard') > 0 && shownState.note.indexOf('Read 0s C2 #1 ROS_Standard') > 0 && shownState.note.indexOf('No save request was sent') > 0 && shownState.note.indexOf('Attempt 2') > 0 && shownState.applyTries === 2 && shownState.note.indexOf('RCO') < 0 && shown.selectedIndex === 1 && shown.valueWrites === 0);
+    ok('Roseville Q selects ROS, highlights Apply, and does not click it', shownResult === true && shownState.note.indexOf('Highlighted Apply. C2 #1 ROS') === 0 && shownState.note.indexOf('RCO') < 0 && shownState.applyTries === 0 && shownState.yesTries === 0 && shownState.highlight === 1 && shown.selectedIndex === 1 && shown.valueWrites === 0);
 
-    const reverted = makeSelect(['OAK_standard', 'ROS_Standard'], 0);
-    const revertedState = state({
+    const oakState = state({
         site: 'roseville',
-        apply: true,
-        yes: true,
-        writes: [{ method: 'POST', path: '/check-templates', status: 200, ms: 400, done: true }],
-        reads: [reading('ROS_Standard'), reading('ROS_Standard'), reading('OAK_standard')],
-        assessment: { current: [{ select: reverted, courseName: 'C2- New' }] }
+        stale: true,
+        assessment: {
+            current: [
+                { select: makeSelect(['OAK_standard', 'ROS_Standard'], 0), courseName: 'C1- New' },
+                { select: makeSelect(['OAK_standard', 'ROS_Standard'], 0), courseName: 'C1- New' }
+            ]
+        }
     });
-    helpers.setState(revertedState);
-    const revertedResult = await helpers.applyClickedTemplate('ROS_Standard');
-    ok('Roseville Q that reads OAK again says to use ROS and reports the save', revertedResult === false && revertedState.note.indexOf('The check template is still OAK. Change it to the ROS template. It was not saved.') === 0 && revertedState.note.indexOf('3s C2 #1 OAK_standard') > 0 && revertedState.note.indexOf('Save sent: POST /check-templates 200 in 0.4 s') > 0 && revertedState.note.indexOf('RCO') < 0 && revertedState.applyTries === 1);
+    helpers.setState(oakState);
+    const oakResult = await helpers.applyClickedTemplate('ROS_Standard');
+    ok('a row that stays OAK is left for a manual pick', oakResult === false && oakState.note.indexOf('Row C1 #2 still OAK, pick it by hand') > 0 && oakState.note.indexOf('Highlighted Apply.') > 0 && oakState.applyTries === 0 && oakState.yesTries === 0 && oakState.note.indexOf('RCO') < 0);
 
     const rancho = makeSelect(['OAK_standard', 'RCO_Standard'], 0);
     const ranchoState = state({
         site: 'rancho',
-        apply: true,
-        yes: true,
-        writes: [{ method: 'POST', path: '/check-templates', status: 500, ms: 100, done: true }],
-        reads: [[{ text: 'RCO_Standard', course: 'C3- New' }], [{ text: 'RCO_Standard', course: 'C3- New' }], [{ text: 'OAK_standard', course: 'C3- New' }]],
         assessment: { current: [{ select: rancho, courseName: 'C3- New' }] }
     });
     helpers.setState(ranchoState);
     await helpers.applyClickedTemplate('RCO_Standard');
-    ok('Rancho revert names RCO and a failed save', ranchoState.note.indexOf('Change it to the RCO template.') > 0 && ranchoState.note.indexOf('ROS template') < 0 && ranchoState.note.indexOf('Save failed: POST /check-templates 500') > 0 && ranchoState.note.indexOf('C3 #1') > 0);
+    ok('Rancho Q highlights RCO and does not mention the ROS template', ranchoState.note.indexOf('Highlighted Apply. C3 #1 RCO') === 0 && ranchoState.note.indexOf('ROS template') < 0 && ranchoState.yesTries === 0 && ranchoState.applyTries === 0);
 
     const saved = makeSelect(['OAK_standard', 'ROS_Standard'], 0);
     const savedState = state({
         site: 'roseville',
-        apply: true,
-        yes: true,
-        savedToken: 'ROS',
-        writes: [{ method: 'POST', path: '/check-templates', status: 200, ms: 400, done: true }],
-        reads: [reading('ROS_Standard'), reading('ROS_Standard'), reading('ROS_Standard')],
         assessment: { current: [{ select: saved, courseName: 'C2- New' }] }
     });
     helpers.setState(savedState);
     const savedResult = await helpers.applyClickedTemplate('ROS_Standard');
-    ok('a clicked save still says to recheck and reports ROS from the saved read', savedResult === true && savedState.note.indexOf('Template shown but not confirmed saved.') === 0 && savedState.note.indexOf('Apply clicked') > 0 && savedState.note.indexOf('Yes clicked') > 0 && savedState.note.indexOf('Saved read: ROS') > 0 && savedState.yesTries === 1 && savedState.applyTries === 1);
+    ok('a ready Roseville row is highlighted once and not clicked through', savedResult === true && savedState.note.indexOf('Highlighted Apply. C2 #1 ROS') === 0 && savedState.highlight === 1 && savedState.yesTries === 0 && savedState.applyTries === 0);
 
     if (failed) {
         process.exitCode = 1;

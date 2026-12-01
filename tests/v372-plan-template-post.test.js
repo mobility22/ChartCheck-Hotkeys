@@ -26,10 +26,10 @@ function fn(name) {
 const ROS = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const OAK = '11111111-2222-4333-8444-555555555555';
 
-ok('@version 3.73', /@version\s+3\.73\b/.test(src));
-ok('no leftover 3.72', !/\b3\.72\b/.test(src));
-ok('Q posts planSer and templateId', src.includes('planSer:') && src.includes('templateId:') && src.includes("credentials: 'include'"));
-ok('a non-2xx direct post falls back to the click path', /status < 200 \|\| status >= 300/.test(src) && src.includes('fallback: true'));
+ok('@version 3.74', /@version\s+3\.74\b/.test(src));
+ok('no leftover 3.73', !/\b3\.73\b/.test(src));
+ok('Q does not post the save itself', /async function postCurrentCourseTemplates\(\) \{\s*return \{ ok: false/.test(src) && !/async function applyClickedTemplate\([\s\S]*?postCurrentCourseTemplates\(/.test(src));
+ok('the page save is no longer aborted before Yes', !/function installTemplateBodyHook\([\s\S]*?shouldBlockOakSave\(/.test(src));
 
 const helpers = new Function(
     fn('normalizeText')
