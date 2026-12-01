@@ -26,8 +26,8 @@ const approveSrc = sliceFn(
     '    // ============================================================\n    // Actions'
 );
 
-ok('@version 3.68', /@version\s+3\.68\b/.test(src));
-ok('no leftover 3.67', !/\b3\.67\b/.test(src));
+ok('@version 3.69', /@version\s+3\.69\b/.test(src));
+ok('no leftover 3.68', !/\b3\.68\b/.test(src));
 ok('review counts the chart once, before OAK and before leaving it', (() => {
     const countAt = reviewSrc.indexOf('recordReviewedChart(');
     const oakAt = reviewSrc.indexOf('haltReviewIfOakTemplate(');

@@ -23,9 +23,9 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.68', /@version\s+3\.68\b/.test(src));
-ok('no leftover 3.67', !/\b3\.67\b/.test(src));
-ok('manual apply watches the save and reads each current-course dropdown', /async function applyClickedTemplate\([\s\S]*?createSaveWatcher\(\)[\s\S]*?currentTemplateRows\(\)[\s\S]*?clickApplyUpdate\(\)[\s\S]*?clickYesUpdate\(\)[\s\S]*?formatSaveReport\(watcher\.writes\(\)\)/.test(src));
+ok('@version 3.69', /@version\s+3\.69\b/.test(src));
+ok('no leftover 3.68', !/\b3\.68\b/.test(src));
+ok('manual apply watches the save and reads each current-course dropdown', /async function applyClickedTemplate\([\s\S]*?createSaveWatcher\(\)[\s\S]*?currentTemplateRows\(\)[\s\S]*?clickApplyUpdate\(robust\)[\s\S]*?clickYesUpdate\(robust\)[\s\S]*?formatSaveReport\(watcher\.writes\(\)\)/.test(src));
 ok('manual selection leaves select.value to the retry', (() => {
     const start = src.indexOf('function writeTemplateOption(');
     const end = src.indexOf('function optionValueIsUnique(');

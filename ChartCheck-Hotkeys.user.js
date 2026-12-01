@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.68
+// @version      3.69
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        unsafeWindow
 // @downloadURL  https://raw.githubusercontent.com/mobility22/ChartCheck-Hotkeys/refs/heads/main/ChartCheck-Hotkeys.user.js
 // @updateURL    https://raw.githubusercontent.com/mobility22/ChartCheck-Hotkeys/refs/heads/main/ChartCheck-Hotkeys.user.js
 // ==/UserScript==
@@ -796,25 +797,6 @@
         return true;
     }
 
-    function clickYesUpdate() {
-        return new Promise(resolve => {
-            const timer = setInterval(() => {
-                const yes = findActionButton('Yes, update');
-
-                if (yes && pressControl(yes)) {
-                    clearInterval(timer);
-                    clearTimeout(stop);
-                    resolve(true);
-                }
-            }, 250);
-
-            const stop = setTimeout(() => {
-                clearInterval(timer);
-                resolve(false);
-            }, 8000);
-        });
-    }
-
     const TEMPLATE_MISMATCH_WARNING = 'The check template did not switch to the chosen template. It was not applied.';
     const TEMPLATE_NOT_CONFIRMED_WARNING = 'Template shown but not confirmed saved.';
     const TEMPLATE_NOT_LOADED_WARNING = 'Template not loaded. The current course check template did not appear. Review is stopped.';
@@ -1126,7 +1108,7 @@
     }
 
     function createSaveWatcher(target) {
-        const root = target || (typeof window !== 'undefined' ? window : null);
+        const root = target || pageWindow();
         const records = [];
         let restore = null;
         let originalFetch = null;
@@ -1335,12 +1317,150 @@
         }
     }
 
-    // The Apply button can stay disabled until the page handles input/change.
-    async function clickApplyUpdate() {
-        for (let i = 0; i < 20; i++) {
-            const button = findActionButton('Apply Check Templates Update');
+    function pageWindow() {
+        try {
+            if (typeof unsafeWindow !== 'undefined' && unsafeWindow && unsafeWindow.document) {
+                return unsafeWindow;
+            }
+        } catch (err) {}
 
-            if (button && pressControl(button)) return true;
+        return typeof window !== 'undefined' ? window : null;
+    }
+
+    function hookScopeName() {
+        try {
+            const sandbox = typeof window !== 'undefined' ? window : null;
+
+            if (typeof unsafeWindow !== 'undefined' && unsafeWindow && unsafeWindow !== sandbox) {
+                return 'page';
+            }
+        } catch (err) {}
+
+        return 'sandbox';
+    }
+
+    function resourceSnapshot() {
+        const perf = pageWindow() && pageWindow().performance;
+
+        if (!perf || typeof perf.getEntriesByType !== 'function') return [];
+
+        try {
+            return perf.getEntriesByType('resource').filter(entry => {
+                const kind = entry && entry.initiatorType;
+
+                return kind === 'fetch' || kind === 'xmlhttprequest';
+            }).map(entry => safeRequestPath(entry && entry.name));
+        } catch (err) {
+            return [];
+        }
+    }
+
+    function diffResourcePaths(before, after) {
+        const counts = {};
+
+        (before || []).forEach(path => {
+            counts[path] = (counts[path] || 0) + 1;
+        });
+
+        const fresh = [];
+
+        (after || []).forEach(path => {
+            if (counts[path]) counts[path]--;
+            else if (path) fresh.push(path);
+        });
+
+        return fresh;
+    }
+
+    function watchPageResources() {
+        const before = resourceSnapshot();
+        const live = [];
+        let observer = null;
+        const win = pageWindow();
+        const Observer = (win && win.PerformanceObserver)
+            || (typeof PerformanceObserver === 'function' ? PerformanceObserver : null);
+
+        if (typeof Observer === 'function') {
+            try {
+                observer = new Observer(list => {
+                    list.getEntries().forEach(entry => {
+                        const kind = entry && entry.initiatorType;
+
+                        if (kind === 'fetch' || kind === 'xmlhttprequest') {
+                            live.push(safeRequestPath(entry.name));
+                        }
+                    });
+                });
+                observer.observe({ type: 'resource', buffered: false });
+            } catch (err) {
+                observer = null;
+            }
+        }
+
+        return {
+            seen: function () {
+                const diff = diffResourcePaths(before, resourceSnapshot());
+
+                live.forEach(path => {
+                    if (path && diff.indexOf(path) < 0) diff.push(path);
+                });
+                return diff;
+            },
+            stop: function () {
+                if (observer && observer.disconnect) observer.disconnect();
+                return this.seen();
+            }
+        };
+    }
+
+    function formatResourceReport(paths) {
+        const list = (paths || []).filter(Boolean).slice(0, 3);
+
+        if (!list.length) return 'Resources: none';
+
+        return 'Resources: ' + list.join(', ');
+    }
+
+    function describeControl(el) {
+        if (!el) return 'none';
+
+        const tag = String(el.tagName || 'node').toLowerCase().replace(/[^a-z0-9]/g, '') || 'node';
+        const raw = typeof el.className === 'string' ? el.className : '';
+        const classes = raw.split(/\s+/).filter(name => /^[A-Za-z_-]{2,30}$/.test(name)).slice(0, 2);
+        const text = normalizeText(el.textContent);
+        const safe = text === 'Apply Check Templates Update' || text === 'Yes, update' ? text : 'unrecognized';
+        const role = el.getAttribute && el.getAttribute('role');
+        const safeRole = role === 'button' || role === 'dialog' ? ' role=' + role : '';
+
+        return tag + (classes.length ? '.' + classes.join('.') : '') + safeRole + ' "' + safe + '"';
+    }
+
+    function clickRecord() {
+        if (!clickRecord.slot) clickRecord.slot = { apply: null, yes: null };
+
+        return clickRecord.slot;
+    }
+
+    // Same click 3.60 used when Roseville Q saved: the first enabled
+    // Apply button, and the first element whose text is Yes, update,
+    // each with element.click() only.
+    async function clickApplyUpdate(robust) {
+        for (let i = 0; i < 20; i++) {
+            const button = findButtons().find(item => (
+                item
+                && item.textContent
+                && item.textContent.trim() === 'Apply Check Templates Update'
+                && !item.disabled
+            ));
+
+            if (button && typeof button.click === 'function') {
+                clickRecord().apply = button;
+
+                if (robust) activateControl(button);
+                else button.click();
+
+                return true;
+            }
 
             await sleep(250);
         }
@@ -1348,14 +1468,94 @@
         return false;
     }
 
+    function clickYesUpdate(robust) {
+        if (robust) return clickYesUpdateRobust();
+
+        return new Promise(resolve => {
+            const timer = setInterval(() => {
+                const yes = findElementByText('Yes, update');
+
+                if (yes && typeof yes.click === 'function') {
+                    clickRecord().yes = yes;
+                    yes.click();
+                    clearInterval(timer);
+                    clearTimeout(stop);
+                    resolve(true);
+                }
+            }, 250);
+
+            const stop = setTimeout(() => {
+                clearInterval(timer);
+                resolve(false);
+            }, 8000);
+        });
+    }
+
+    function activateControl(el) {
+        if (!el) return false;
+
+        clickRecord().apply = el;
+        if (typeof el.focus === 'function') el.focus();
+
+        ['keydown', 'keyup'].forEach(type => {
+            if (typeof KeyboardEvent !== 'function' || typeof el.dispatchEvent !== 'function') return;
+
+            try {
+                el.dispatchEvent(new KeyboardEvent(type, {
+                    key: 'Enter',
+                    bubbles: true,
+                    cancelable: true,
+                    composed: true
+                }));
+            } catch (err) {}
+        });
+
+        pressControl(el);
+
+        const child = el.querySelector && el.querySelector('span, .p-button-label, .mat-button-wrapper');
+
+        if (child && typeof child.click === 'function') child.click();
+
+        return true;
+    }
+
+    async function clickApplyUpdateRobust() {
+        const button = findButtons().find(item => (
+            item
+            && item.textContent
+            && item.textContent.trim() === 'Apply Check Templates Update'
+            && !item.disabled
+        ));
+
+        if (!button) return false;
+
+        return activateControl(button);
+    }
+
+    async function clickYesUpdateRobust() {
+        const yes = findElementByText('Yes, update');
+
+        if (!yes) return false;
+
+        clickRecord().yes = yes;
+        if (typeof yes.focus === 'function') yes.focus();
+        pressControl(yes);
+
+        const child = yes.querySelector && yes.querySelector('span');
+
+        if (child && child !== yes && typeof child.click === 'function') child.click();
+
+        return true;
+    }
+
     async function waitForYesDialogToClose() {
         for (let i = 0; i < 20; i++) {
-            if (!findActionButton('Yes, update')) return true;
+            if (!findElementByText('Yes, update')) return true;
 
             await sleep(100);
         }
 
-        return !findActionButton('Yes, update');
+        return !findElementByText('Yes, update');
     }
 
     async function applyClickedTemplate(templateName) {
@@ -1419,21 +1619,24 @@
             async function commit(robust) {
                 if (robust) setRows = writeAll(true);
 
-                const didApply = await clickApplyUpdate();
+                const didApply = await clickApplyUpdate(robust);
                 let didYes = false;
 
-                if (didApply) didYes = (await clickYesUpdate()) === true;
+                if (didApply) didYes = (await clickYesUpdate(robust)) === true;
                 if (didYes) await waitForYesDialogToClose();
                 await waitForSaveIdle(watcher);
                 return { applied: didApply, yes: didYes };
             }
 
+            const resourceWatch = watchPageResources();
+
             if (!earlyMiss) {
                 const first = await commit(false);
                 applied = first.applied;
                 yes = first.yes;
+                const sawRequest = watcher.writes().length > 0 || resourceWatch.seen().length > 0;
 
-                if (!watcher.writes().length) {
+                if (!sawRequest) {
                     attempt = 2;
                     const second = await commit(true);
                     applied = second.applied;
@@ -1446,7 +1649,15 @@
             const site = patientSiteSafe();
             const saveReport = formatSaveReport(watcher.writes());
             const savedRead = await readSavedTemplate(watcher.gets(), watcher.fetchSaved);
-            const diagnostic = templateSaveDiagnostic(setRows, at0, at1, at3, applied, yes, saveReport, savedRead, attempt);
+            const resourceReport = formatResourceReport(resourceWatch.stop());
+            const dialogGone = !findElementByText('Yes, update');
+            const clickReport = 'Hooks: ' + hookScopeName()
+                + '. ' + resourceReport
+                + '. Apply: ' + describeControl(clickRecord().apply)
+                + '. Yes: ' + describeControl(clickRecord().yes)
+                + '. ' + (dialogGone ? 'Yes dialog gone' : 'Yes dialog still open');
+            const diagnostic = templateSaveDiagnostic(setRows, at0, at1, at3, applied, yes, saveReport, savedRead, attempt)
+                + ' ' + clickReport;
             const oak = readingsIncludeOak([textsOf(at0), textsOf(at1), textsOf(at3)]);
             const stuck = oak
                 || !textsMatchIntent(textsOf(at0), templateName)
