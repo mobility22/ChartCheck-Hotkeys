@@ -23,15 +23,20 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.78', /@version\s+3\.78\b/.test(src));
-ok('no leftover 3.77', !/\b3\.77\b/.test(src));
+ok('@version 3.79', /@version\s+3\.79\b/.test(src));
+ok('no leftover 3.78', !/\b3\.78\b/.test(src));
 ok('a label class changes only when the mute state differs', src.includes('if (has === mute) return'));
-ok('Review is pinned to the title bar and the grid cell stays put', src.includes('chartcheck-review-corner') && src.includes('chartcheck-review-spacer') && src.includes('chartcheck-title-actions') && src.includes('makePanelDraggable(root, title)'));
+ok('Review is a grid button and the panel stays draggable', !src.includes('chartcheck-review-corner') && !src.includes('chartcheck-review-spacer') && !src.includes('chartcheck-title-actions') && src.includes('makePanelDraggable(root, title)') && src.includes("name: 'Review'") && src.includes("button: 'R'"));
+
+const orderStart = src.indexOf('        const buttonOrder = [');
+const orderEnd = src.indexOf('        ];', orderStart);
+const buttonOrder = src.slice(orderStart, orderEnd);
+ok('grid order is S, Review, Nonstop, Delay, site labels, Auto-approve, Approve, then Fail and Stop', /'S',\s*'R',\s*'NONSTOP',\s*'DELAY',\s*'Q',\s*'W',\s*'⇧Q',\s*'⇧W',\s*'⌃⇧R',\s*'A',\s*'D',\s*'F',\s*'X'/.test(buttonOrder));
 
 const overlayStart = src.indexOf('function createOverlay(');
 const overlayEnd = src.indexOf('function ensureOverlay(', overlayStart);
 const overlay = src.slice(overlayStart, overlayEnd);
-ok('the Review control is built into the title, not the button grid', overlay.indexOf('chartcheck-review-corner') > 0 && overlay.indexOf('title.appendChild(titleActions)') > overlay.indexOf('chartcheck-review-corner') && overlay.indexOf("action.button === 'R'") > 0);
+ok('Review is not placed in the title bar', overlay.indexOf('chartcheck-review-corner') < 0 && overlay.indexOf("action.button === 'R'") < 0 && overlay.indexOf('title.appendChild(ldh)') > 0);
 
 const helpers = new Function(
     'let lastStableSite = "";\n'

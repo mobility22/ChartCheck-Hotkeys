@@ -20,8 +20,8 @@ function extract(label, start, end) {
     return src.slice(a, b);
 }
 
-ok('@version 3.78', /@version\s+3\.78\b/.test(src));
-ok('no leftover 3.77', !/\b3\.77\b/.test(src));
+ok('@version 3.79', /@version\s+3\.79\b/.test(src));
+ok('no leftover 3.78', !/\b3\.78\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('loaded log uses SCRIPT_VERSION', src.includes('ChartCheck Hotkeys v${SCRIPT_VERSION} Loaded') || src.includes('ChartCheck Hotkeys v${SCRIPT_VERSION}'));
 ok('grants GM_getValue', /@grant\s+GM_getValue/.test(src));
@@ -70,8 +70,8 @@ ok('localStorage is only used for the opt-in cc_debug_gray flag', (() => {
 ok('loads persisted counts at init', /\/\/ Init[\s\S]*loadSiteCounts\(\);[\s\S]*window\.addEventListener\('load'/.test(src));
 
 const buttonOrder = extract('buttonOrder', '        const buttonOrder = [', '        ];');
-ok('ROS/RCO four items are buttons 7-10', /'Q',\s*'W',\s*'⇧Q',\s*'⇧W'/.test(buttonOrder));
-ok('grid keeps Q and W between Delay and Fail', /'NONSTOP',\s*'DELAY',\s*'Q',\s*'W',\s*'⇧Q',\s*'⇧W',\s*'D',\s*'F',\s*'X'/.test(buttonOrder));
+ok('ROS/RCO four items stay together', /'Q',\s*'W',\s*'⇧Q',\s*'⇧W'/.test(buttonOrder));
+ok('site labels stay between Delay and Auto-approve, then Approve, Fail, and Stop', /'NONSTOP',\s*'DELAY',\s*'Q',\s*'W',\s*'⇧Q',\s*'⇧W',\s*'⌃⇧R',\s*'A',\s*'D',\s*'F',\s*'X'/.test(buttonOrder));
 ok('yellow site frame is restored', src.includes('chartcheck-site-frame') && src.includes('function siteFrameBox(') && src.includes('function updateSiteFrame('));
 
 // Persist, accumulate, and reset with a mocked GM store.

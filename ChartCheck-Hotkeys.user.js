@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.78
+// @version      3.79
 // @match        https://10.231.132.118/*
 // @run-at       document-start
 // @grant        GM_info
@@ -5932,18 +5932,16 @@
     ];
 
     // Fixed 2-column reading order.
-    // Next | Approve
-    // Auto-approve | Review
+    // Next | Review
     // Nonstop | Delay
     // ROS Standard | ROS SBRT
     // RCO Standard | RCO SBRT
-    // Fail link | Fail box
+    // Auto-approve | Approve
+    // Fail link | Fix
     // Stop
     function orderedHelpActions() {
         const buttonOrder = [
             'S',
-            'A',
-            '⌃⇧R',
             'R',
             'NONSTOP',
             'DELAY',
@@ -5951,6 +5949,8 @@
             'W',
             '⇧Q',
             '⇧W',
+            '⌃⇧R',
+            'A',
             'D',
             'F',
             'X'
@@ -6454,44 +6454,6 @@
                 pointer-events: auto;
             }
 
-            #chartcheck-panel .chartcheck-title-actions {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                flex: 0 0 auto;
-                margin-left: auto;
-            }
-
-            #chartcheck-panel .chartcheck-review-corner {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                flex: 0 0 auto;
-                margin: 0;
-                padding: 2px 8px;
-                font-family: monospace;
-                font-size: 14px;
-                font-weight: bold;
-                line-height: 1.4;
-                color: #04140c;
-                background: #ffffff;
-                border: 1px solid #04140c;
-                border-radius: 3px;
-                cursor: pointer;
-                pointer-events: auto;
-                white-space: nowrap;
-            }
-
-            #chartcheck-panel .chartcheck-review-corner-key {
-                font-weight: bold;
-            }
-
-            #chartcheck-panel .chartcheck-review-spacer {
-                visibility: hidden;
-                pointer-events: none;
-                min-height: 28px;
-            }
-
             #chartcheck-panel .chartcheck-ldh {
                 flex: 0 0 auto;
                 margin: 0;
@@ -6876,39 +6838,7 @@
         });
 
         title.appendChild(titleText);
-
-        const titleActions = document.createElement('div');
-        titleActions.className = 'chartcheck-title-actions';
-        titleActions.appendChild(ldh);
-
-        const reviewAction = HELP_ACTIONS.find(action => action.button === 'R');
-        const reviewCorner = document.createElement('button');
-
-        reviewCorner.type = 'button';
-        reviewCorner.className = 'chartcheck-review-corner';
-        reviewCorner.title = 'Review';
-        reviewCorner.setAttribute('aria-label', 'Review');
-
-        const reviewName = document.createElement('span');
-        reviewName.className = 'chartcheck-review-corner-name';
-        reviewName.textContent = 'Review';
-
-        const reviewKey = document.createElement('span');
-        reviewKey.className = 'chartcheck-review-corner-key';
-        reviewKey.textContent = 'R';
-
-        reviewCorner.appendChild(reviewName);
-        reviewCorner.appendChild(reviewKey);
-        reviewCorner.addEventListener('mousedown', (event) => {
-            event.stopPropagation();
-        });
-        reviewCorner.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (reviewAction) reviewAction.run();
-        });
-        titleActions.appendChild(reviewCorner);
-        title.appendChild(titleActions);
+        title.appendChild(ldh);
 
         const wrap = document.createElement('div');
         wrap.className = 'chartcheck-help-wrap';
@@ -6918,15 +6848,6 @@
         list.setAttribute('aria-hidden', 'false');
 
         orderedHelpActions().forEach(action => {
-            if (action.button === 'R') {
-                const spacer = document.createElement('div');
-
-                spacer.className = 'chartcheck-help-row chartcheck-review-spacer';
-                spacer.setAttribute('aria-hidden', 'true');
-                list.appendChild(spacer);
-                return;
-            }
-
             const row = document.createElement('div');
             row.className = 'chartcheck-help-row';
 
