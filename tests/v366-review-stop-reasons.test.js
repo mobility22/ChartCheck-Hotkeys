@@ -34,8 +34,8 @@ const reviewSrc = sliceFn('    async function reviewUntilFail', '    async funct
 const approveSrc = sliceFn('    async function reviewApproveUntilFail', '    // ============================================================\n    // Actions');
 const startSrc = sliceFn('    function startAutoApprove(', '    function stopAuto(');
 
-ok('@version 3.76', /@version\s+3\.76\b/.test(src));
-ok('no leftover 3.75', !/\b3\.75\b/.test(src));
+ok('@version 3.77', /@version\s+3\.77\b/.test(src));
+ok('no leftover 3.76', !/\b3\.76\b/.test(src));
 ok('stop reasons do not use alert', !src.includes('alert('));
 ok('an empty template list says template not ready', /if \(!selects\.length\) \{\s*setReviewNote\('Stopped: template not ready'/.test(src));
 ok('losing tab focus does not stop a run', !/visibilitychange[\s\S]{0,200}autoReviewActive\s*=\s*false/.test(src));

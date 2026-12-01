@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.76', /@version\s+3\.76\b/.test(src));
-ok('no leftover 3.75', !/\b3\.75\b/.test(src));
+ok('@version 3.77', /@version\s+3\.77\b/.test(src));
+ok('no leftover 3.76', !/\b3\.76\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('overview columns are read from every header row', src.includes('function tableHeadRows(') && src.includes('function readPlanColumnsFromTable(') && src.includes('function combinedHeaderCellText('));
 ok('readPlanRowsFromOverviewTable uses the multi-row column reader', /function readPlanRowsFromOverviewTable\([\s\S]*?readPlanColumnsFromTable\(table\)/.test(src));
