@@ -33,8 +33,8 @@ const WRONG_RCO = 'The check template does not match this site. Change it to the
 const WRONG_ROS = 'The check template does not match this site. Change it to the ROS template. Review is stopped.';
 const WRONG_EITHER = 'The check template does not match this site. Rancho needs an RCO template and Roseville needs a ROS template. Review is stopped.';
 
-ok('@version 3.69', /@version\s+3\.69\b/.test(src));
-ok('no leftover 3.68', !/\b3\.68\b/.test(src));
+ok('@version 3.70', /@version\s+3\.70\b/.test(src));
+ok('no leftover 3.69', !/\b3\.69\b/.test(src));
 ok('template warnings do not call alert', !src.includes('alert('));
 ok('the template guard still writes the review note and stops', /async function haltReviewIfOakTemplate\(\) \{[\s\S]*?setReviewNote\(assessment\.note \|\| assessment\.warning[\s\S]*?return true;/.test(src));
 ok('a manual template warning still writes the review note', /function warn\(message\) \{\s*setReviewNote\(message, ''\);\s*\}/.test(src));

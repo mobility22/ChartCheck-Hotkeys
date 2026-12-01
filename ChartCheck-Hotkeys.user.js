@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.69
+// @version      3.70
 // @match        https://10.231.132.118/*
 // @grant        GM_info
 // @grant        GM_setClipboard
@@ -965,6 +965,60 @@
         return written;
     }
 
+    function setNativeSelectValue(select, value) {
+        const proto = typeof HTMLSelectElement === 'function' ? HTMLSelectElement.prototype : null;
+        const desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
+
+        if (!desc || typeof desc.set !== 'function') return false;
+
+        desc.set.call(select, value);
+        return true;
+    }
+
+    function pressKey(el, key) {
+        if (!el || typeof KeyboardEvent !== 'function' || typeof el.dispatchEvent !== 'function') return;
+
+        ['keydown', 'keyup'].forEach(type => {
+            try {
+                el.dispatchEvent(new KeyboardEvent(type, {
+                    key: key,
+                    bubbles: true,
+                    cancelable: true,
+                    composed: true
+                }));
+            } catch (err) {}
+        });
+    }
+
+    // A manual click updates the page model. Setting the select and firing
+    // events does not. Open the control, click the option, and set the
+    // native value through the prototype setter.
+    function chooseOptionLikeUser(select, index) {
+        const option = select && select.options && select.options[index];
+
+        if (!option) return '';
+
+        if (typeof select.focus === 'function') select.focus();
+        if (typeof select.click === 'function') select.click();
+        pressControl(select);
+        if (typeof option.focus === 'function') option.focus();
+        pressControl(option);
+        if (typeof option.click === 'function') option.click();
+        pressKey(select, 'ArrowDown');
+        pressKey(select, 'Enter');
+        option.selected = true;
+        select.selectedIndex = index;
+
+        if (optionValueIsUnique(select, index)) {
+            setNativeSelectValue(select, option.value);
+        }
+
+        fireSelectEvent(select, 'input');
+        fireSelectEvent(select, 'change');
+
+        return selectedTemplateText(select);
+    }
+
     function selectExactTemplateOption(select, templateName) {
         const pick = findTemplateOption(select, templateName);
 
@@ -1107,6 +1161,264 @@
         return '';
     }
 
+    function knownTemplateName(value) {
+        const text = normalizeText(value);
+
+        if (!text || text.length > 40) return '';
+        if (/^(OAK|ROS|RCO)([_\-\s].*)?$/i.test(text)) return text;
+
+        return '';
+    }
+
+    function templateFamilyShort(value) {
+        const name = knownTemplateName(value);
+
+        if (!name) return '';
+        if (/^OAK/i.test(name)) return 'OAK';
+        if (/^ROS/i.test(name)) return 'ROS';
+        if (/^RCO/i.test(name)) return 'RCO';
+
+        return '';
+    }
+
+    function collectTemplateEntries(node, course, out, depth, budget) {
+        if (!budget || budget.left <= 0 || depth > 8 || node == null) return;
+        if (typeof node !== 'object') return;
+        if (budget.seen.has(node)) return;
+        budget.seen.add(node);
+        budget.left--;
+
+        if (Array.isArray(node)) {
+            node.forEach(item => collectTemplateEntries(item, course, out, depth + 1, budget));
+            return;
+        }
+
+        let nextCourse = course;
+
+        Object.keys(node).forEach(key => {
+            const value = node[key];
+
+            if (!/course/i.test(key)) return;
+            if (typeof value === 'number' && value > 0 && value < 100) nextCourse = value;
+            else if (typeof value === 'string') {
+                const serial = courseSerial(value);
+
+                if (serial != null) nextCourse = serial;
+            }
+        });
+
+        Object.keys(node).forEach(key => {
+            const value = node[key];
+
+            if (typeof value === 'string') {
+                const name = knownTemplateName(value);
+                const family = templateFamilyShort(value);
+
+                if (name && family && (/template|check/i.test(key) || name === textTrim(value))) {
+                    out.push({ course: nextCourse, family: family, name: name });
+                }
+            } else if (value && typeof value === 'object') {
+                collectTemplateEntries(value, nextCourse, out, depth + 1, budget);
+            }
+        });
+    }
+
+    function textTrim(value) {
+        return String(value || '').replace(/\s+/g, ' ').trim();
+    }
+
+    function summarizeTemplateBody(text) {
+        const raw = String(text || '');
+        let data = null;
+
+        try {
+            data = JSON.parse(raw);
+        } catch (err) {
+            data = null;
+        }
+
+        const entries = [];
+        const keys = [];
+
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+            Object.keys(data).forEach(key => {
+                if (/^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(key)) keys.push(key);
+            });
+        }
+
+        if (data) {
+            collectTemplateEntries(data, null, entries, 0, { left: 250, seen: new Set() });
+        }
+
+        if (!entries.length) {
+            const re = /\b((?:OAK|ROS|RCO)(?:[_\- ][A-Za-z/]+)*)\b/g;
+            let match;
+
+            while ((match = re.exec(raw))) {
+                const name = knownTemplateName(match[1]);
+                const family = templateFamilyShort(match[1]);
+
+                if (name && family) entries.push({ course: null, family: family, name: name });
+                if (entries.length > 40) break;
+            }
+        }
+
+        return { keys: keys.slice(0, 8), entries: entries };
+    }
+
+    function formatTemplateCounts(entries) {
+        const counts = {};
+
+        (entries || []).forEach(entry => {
+            const name = entry && entry.name;
+
+            if (!name) return;
+            counts[name] = (counts[name] || 0) + 1;
+        });
+
+        const names = Object.keys(counts).sort();
+
+        if (!names.length) return 'none';
+
+        return names.map(name => name + ' x' + counts[name]).join(', ');
+    }
+
+    function savedVerdict(entries, courseNumber, intentFamily) {
+        const all = entries || [];
+        let list = all;
+
+        if (courseNumber != null) {
+            const scoped = all.filter(entry => entry && entry.course === courseNumber);
+
+            if (scoped.length) list = scoped;
+            else if (all.some(entry => entry && entry.course != null)) return '';
+        }
+
+        if (!list.length) return '';
+
+        const seen = {};
+        const parts = list.map(entry => {
+            const label = entry.course != null ? 'C' + entry.course : 'course ?';
+
+            seen[label] = (seen[label] || 0) + 1;
+            return label + ' #' + seen[label] + ' ' + entry.family;
+        });
+        const bad = list.some(entry => intentFamily && entry.family !== intentFamily);
+
+        return (bad ? 'NOT saved: ' : 'Saved: ') + parts.join(', ');
+    }
+
+    const templatePostLog = { manual: null, script: null };
+    let scriptTemplatePost = false;
+
+    function noteTemplatePost(method, url, body) {
+        try {
+            if (String(method || 'GET').toUpperCase() === 'GET') return;
+            if (safeRequestPath(url).indexOf('check-templates') < 0) return;
+
+            const summary = summarizeTemplateBody(bodyToText(body));
+
+            templatePostLog[scriptTemplatePost ? 'script' : 'manual'] = summary;
+        } catch (err) {}
+    }
+
+    function bodyToText(body) {
+        if (body == null) return '';
+        if (typeof body === 'string') return body;
+        if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return body.toString();
+        if (typeof FormData !== 'undefined' && body instanceof FormData) {
+            const names = [];
+
+            body.forEach(value => {
+                if (typeof value === 'string' && knownTemplateName(value)) names.push(value);
+            });
+            return JSON.stringify(names);
+        }
+
+        const tag = Object.prototype.toString.call(body);
+
+        if (tag === '[object Object]' || tag === '[object Array]') {
+            try {
+                return JSON.stringify(body);
+            } catch (err) {
+                return '';
+            }
+        }
+
+        return '';
+    }
+
+    function formatPostCompare() {
+        const parts = [];
+
+        if (templatePostLog.manual) {
+            parts.push('Manual POST: [' + formatTemplateCounts(templatePostLog.manual.entries) + ']');
+        }
+        if (templatePostLog.script) {
+            parts.push('Script POST: [' + formatTemplateCounts(templatePostLog.script.entries) + ']');
+        }
+
+        return parts.join(' / ');
+    }
+
+    function installTemplateBodyHook() {
+        const root = pageWindow();
+
+        if (!root || root.__chartcheckTemplateHook) return;
+
+        root.__chartcheckTemplateHook = true;
+        const originalFetch = root.fetch;
+        const XHR = root.XMLHttpRequest;
+        const originalOpen = XHR && XHR.prototype && XHR.prototype.open;
+        const originalSend = XHR && XHR.prototype && XHR.prototype.send;
+
+        if (typeof originalFetch === 'function') {
+            root.fetch = function (input, init) {
+                const method = (init && init.method) || (input && input.method) || 'GET';
+                const url = typeof input === 'string' ? input : (input && input.url) || '';
+
+                noteTemplatePost(method, url, init && init.body);
+                return originalFetch.apply(this, arguments);
+            };
+        }
+
+        if (originalOpen && originalSend) {
+            XHR.prototype.open = function (method, url) {
+                this.__chartcheckTemplate = { method: method, url: url };
+                return originalOpen.apply(this, arguments);
+            };
+            XHR.prototype.send = function (body) {
+                const info = this.__chartcheckTemplate || {};
+
+                noteTemplatePost(info.method, info.url, body);
+                return originalSend.apply(this, arguments);
+            };
+        }
+    }
+
+    function controlModelStale(select, intentFamily) {
+        const found = [];
+
+        function walk(node) {
+            collectTemplateEntries(node, null, found, 0, { left: 200, seen: new Set() });
+        }
+
+        try { walk(select && select.__ngContext__); } catch (err) {}
+        try { walk(select && select.__vue__); } catch (err) {}
+
+        try {
+            Object.keys(select || {}).forEach(key => {
+                if (key.indexOf('__reactFiber') === 0 || key.indexOf('__reactInternalInstance') === 0) {
+                    walk(select[key]);
+                }
+            });
+        } catch (err) {}
+
+        if (!found.length) return false;
+
+        return found.some(entry => entry.family === 'OAK' && intentFamily && entry.family !== intentFamily);
+    }
+
     function createSaveWatcher(target) {
         const root = target || pageWindow();
         const records = [];
@@ -1147,6 +1459,8 @@
                     const started = Date.now();
                     const item = remember(method, url);
 
+                    try { noteTemplatePost(method, url, init && init.body); } catch (err) {}
+
                     return originalFetch.apply(this, arguments).then(response => {
                         item.status = response && response.status || 0;
                         item.ms = Date.now() - started;
@@ -1170,6 +1484,8 @@
                     const info = this.__chartcheckSave || {};
                     const started = Date.now();
                     const item = remember(info.method, info.url);
+
+                    try { noteTemplatePost(info.method, info.url, arguments[0]); } catch (err) {}
 
                     this.addEventListener('loadend', () => {
                         item.status = this.status || 0;
@@ -1558,6 +1874,48 @@
         return !findElementByText('Yes, update');
     }
 
+    function highestCourseNumber(rows) {
+        let best = null;
+
+        (rows || []).forEach(row => {
+            const serial = courseSerial(row && row.course);
+
+            if (serial == null) return;
+            if (best == null || serial > best) best = serial;
+        });
+
+        return best;
+    }
+
+    function scriptPostIsStale(intentFamily) {
+        const script = templatePostLog.script;
+
+        if (!script || !script.entries || !script.entries.length) return false;
+
+        const stale = script.entries.some(entry => (
+            entry && intentFamily && entry.family && entry.family !== intentFamily
+        ));
+        const manual = templatePostLog.manual;
+        const differs = !!(manual && formatTemplateCounts(manual.entries) !== formatTemplateCounts(script.entries));
+
+        return stale || differs;
+    }
+
+    async function readSavedEntries(records, fetchSaved) {
+        const list = records || [];
+        const gets = list.filter(item => item && item.method === 'GET' && /check-templates/i.test(item.path || ''));
+        const posts = list.filter(item => item && item.method !== 'GET' && /check-templates/i.test(item.path || ''));
+        const item = gets.length ? gets[gets.length - 1] : (posts.length ? posts[posts.length - 1] : null);
+
+        if (!item || !item.url || typeof fetchSaved !== 'function') return [];
+
+        try {
+            return summarizeTemplateBody(await fetchSaved(item.url)).entries;
+        } catch (err) {
+            return [];
+        }
+    }
+
     async function applyClickedTemplate(templateName) {
         const assessment = readCurrentCourseAssessment();
         const targets = (assessment && assessment.current ? assessment.current : [])
@@ -1582,9 +1940,7 @@
 
         function writeAll(robust) {
             return selects.map((select, index) => {
-                const text = robust
-                    ? writeTemplateOptionRobust(select, picks[index].index)
-                    : writeTemplateOption(select, picks[index].index);
+                const text = chooseOptionLikeUser(select, picks[index].index);
 
                 return {
                     text: text,
@@ -1600,6 +1956,7 @@
         let attempt = 1;
 
         try {
+            scriptTemplatePost = true;
             watcher.install();
             setRows = writeAll(false);
 
@@ -1618,6 +1975,13 @@
 
             async function commit(robust) {
                 if (robust) setRows = writeAll(true);
+                else {
+                    selects.forEach((select, index) => {
+                        if (controlModelStale(select, templateIntent(templateName).site)) {
+                            chooseOptionLikeUser(select, picks[index].index);
+                        }
+                    });
+                }
 
                 const didApply = await clickApplyUpdate(robust);
                 let didYes = false;
@@ -1636,7 +2000,7 @@
                 yes = first.yes;
                 const sawRequest = watcher.writes().length > 0 || resourceWatch.seen().length > 0;
 
-                if (!sawRequest) {
+                if (!sawRequest || scriptPostIsStale(templateIntent(templateName).site)) {
                     attempt = 2;
                     const second = await commit(true);
                     applied = second.applied;
@@ -1648,6 +2012,9 @@
             const at3 = currentTemplateRows();
             const site = patientSiteSafe();
             const saveReport = formatSaveReport(watcher.writes());
+            const savedEntries = await readSavedEntries(watcher.writes().concat(watcher.gets()), watcher.fetchSaved);
+            const targetCourse = highestCourseNumber(setRows);
+            const verdict = savedVerdict(savedEntries, targetCourse, templateIntent(templateName).site);
             const savedRead = await readSavedTemplate(watcher.gets(), watcher.fetchSaved);
             const resourceReport = formatResourceReport(resourceWatch.stop());
             const dialogGone = !findElementByText('Yes, update');
@@ -1656,24 +2023,27 @@
                 + '. Apply: ' + describeControl(clickRecord().apply)
                 + '. Yes: ' + describeControl(clickRecord().yes)
                 + '. ' + (dialogGone ? 'Yes dialog gone' : 'Yes dialog still open');
+            const postCompare = formatPostCompare();
             const diagnostic = templateSaveDiagnostic(setRows, at0, at1, at3, applied, yes, saveReport, savedRead, attempt)
+                + (postCompare ? ' ' + postCompare + '.' : '')
                 + ' ' + clickReport;
             const oak = readingsIncludeOak([textsOf(at0), textsOf(at1), textsOf(at3)]);
             const stuck = oak
                 || !textsMatchIntent(textsOf(at0), templateName)
                 || !textsMatchIntent(textsOf(at3), templateName);
+            const lead = verdict || (stuck ? '' : TEMPLATE_NOT_CONFIRMED_WARNING);
 
             if (stuck) {
                 const shown = (at3[0] && at3[0].text) || (at0[0] && at0[0].text) || '';
-                const lead = oak
+                const prefix = verdict || (oak
                     ? templateStillOakWarning(site)
-                    : templateMismatchWarning(shown) + ' It was not saved.';
+                    : templateMismatchWarning(shown) + ' It was not saved.');
 
-                warn(lead + ' ' + diagnostic);
+                warn(prefix + ' ' + diagnostic);
                 return false;
             }
 
-            warn(TEMPLATE_NOT_CONFIRMED_WARNING + ' ' + diagnostic);
+            warn((lead || TEMPLATE_NOT_CONFIRMED_WARNING) + ' ' + diagnostic);
             return applied && yes && watcher.writes().length > 0;
         } catch (err) {
             let name = 'error';
@@ -1687,6 +2057,7 @@
             warn('Template shown but not confirmed saved. No save request was sent. ' + (name || 'error') + '.');
             return false;
         } finally {
+            scriptTemplatePost = false;
             if (watcher && watcher.restore) watcher.restore();
         }
     }
@@ -7836,6 +8207,7 @@
     loadReviewSettings();
     loadSiteCounts();
     startAutoReload();
+    installTemplateBodyHook();
 
     if (document.readyState === 'complete') {
         startSiteGrayRefresh();
