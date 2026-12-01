@@ -28,14 +28,18 @@ const BLANK = 'The check template is not selected. Select the RCO or ROS templat
 const NOT_LOADED = 'Template not loaded. The current course check template did not appear. Review is stopped.';
 const UNVERIFIED = 'Template needed / cannot verify template';
 
-ok('@version 3.67', /@version\s+3\.67\b/.test(src));
-ok('no leftover 3.66', !/\b3\.66\b/.test(src));
+ok('@version 3.68', /@version\s+3\.68\b/.test(src));
+ok('no leftover 3.67', !/\b3\.67\b/.test(src));
 ok('OAK warning is unchanged', src.includes(OAK));
 ok('blank template warning is present', src.includes(BLANK));
 ok('not-loaded warning is present', src.includes(NOT_LOADED));
 ok('unverified warning is present', src.includes(UNVERIFIED));
 ok('manual Q/W buttons select the 3.56 option names', src.includes("applyClickedTemplate('ROS_Standard')") && src.includes("applyClickedTemplate('ROS_SBRT/SRS')") && src.includes("applyClickedTemplate('RCO_Standard')") && src.includes("applyClickedTemplate('RCO_SBRT')"));
-ok('manual selection never assigns select.value', !src.split('\n').some(line => /select\.value\s*=(?!=)/.test(line)));
+ok('manual selection leaves select.value to the unique-value retry', (() => {
+    const start = src.indexOf('function writeTemplateOption(');
+    const end = src.indexOf('function optionValueIsUnique(');
+    return start >= 0 && end > start && !/select\.value\s*=/.test(src.slice(start, end));
+})());
 ok('automatic paths do not click Yes, update', !/function (reviewUntilFail|reviewApproveUntilFail|approveOnce|refreshPatientSiteGray|haltReviewIfOakTemplate|ensureReviewTemplates)\([\s\S]*?clickYesUpdate\(/.test(src));
 ok('unused check-ready helpers stay gone', !src.includes('function areChecksReady(') && !src.includes('function hasCheckResults(') && !src.includes('function isLoadNextEnabled(') && !src.includes('dialogPollMs') && !src.includes('dialogTimeoutMs'));
 ok('template decision has no auto branch', !src.includes("action: 'auto'"));
