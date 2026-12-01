@@ -23,13 +23,13 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.77', /@version\s+3\.77\b/.test(src));
-ok('no leftover 3.76', !/\b3\.76\b/.test(src));
+ok('@version 3.78', /@version\s+3\.78\b/.test(src));
+ok('no leftover 3.77', !/\b3\.77\b/.test(src));
 ok('manual Q highlights rows and does not click Apply', (() => {
     const start = src.indexOf('async function applyClickedTemplate(');
     const end = src.indexOf('function oakTemplateWarning', start);
     const body = src.slice(start, end);
-    return body.indexOf('rowsNeedingTemplate(rows, templateName)') > 0 && body.indexOf('guidePickNote(') > 0 && body.indexOf('startSaveHighlight()') > 0 && body.indexOf('.click(') < 0 && body.indexOf('clickApplyUpdate') < 0;
+    return body.indexOf('rowsNeedingTemplate(rows, guideTemplateName)') > 0 && body.indexOf('guidePickNote(') > 0 && body.indexOf('startSaveHighlight()') > 0 && body.indexOf('.click(') < 0 && body.indexOf('clickApplyUpdate') < 0;
 })());
 ok('Q does not assign a dropdown value', !/function writeTemplateOption\(/.test(src) && !/function clickExactTemplateOption\(/.test(src));
 
