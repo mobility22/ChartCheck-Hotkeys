@@ -10,8 +10,8 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.75', /@version\s+3\.75\b/.test(src));
-ok('no leftover 3.74', !/\b3\.74\b/.test(src));
+ok('@version 3.76', /@version\s+3\.76\b/.test(src));
+ok('no leftover 3.75', !/\b3\.75\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('interval refresh stays 800ms', src.includes('const SITE_GRAY_REFRESH_MS = 800') && src.includes('setInterval(refreshPatientSiteGray, SITE_GRAY_REFRESH_MS)'));
 ok('one shared debounced observer queues at 300ms', src.includes('function queueSiteGrayRefresh(') && src.includes('function markPageScanDirty(') && /setTimeout\(\(\) => \{[\s\S]*?refreshPatientSiteGray\(\);\s*\}, SITE_GRAY_MUTATION_DEBOUNCE_MS\)/.test(src) && src.includes('SITE_GRAY_MUTATION_DEBOUNCE_MS = 300'));

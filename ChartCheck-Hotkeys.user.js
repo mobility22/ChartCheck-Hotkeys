@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.75
+// @version      3.76
 // @match        https://10.231.132.118/*
 // @run-at       document-start
 // @grant        GM_info
@@ -926,184 +926,6 @@
         return TEMPLATE_MISMATCH_WARNING;
     }
 
-    // selectedIndex only. select.value would select the first option
-    // with the same value, which is OAK when OAK is listed first.
-    // input and change are both dispatched so the page's own handler
-    // sees the same events as a selection made in the dropdown.
-    function fireSelectEvent(select, type) {
-        if (!select || typeof select.dispatchEvent !== 'function' || typeof Event !== 'function') {
-            return;
-        }
-
-        let event;
-
-        try {
-            event = new Event(type, { bubbles: true, composed: true });
-        } catch (err) {
-            return;
-        }
-
-        select.dispatchEvent(event);
-    }
-
-    function writeTemplateOption(select, index) {
-        if (!select || index < 0 || !select.options || !select.options[index]) {
-            return '';
-        }
-
-        Array.from(select.options).forEach((option, optionIndex) => {
-            if (option) option.selected = optionIndex === index;
-        });
-
-        select.selectedIndex = index;
-
-        if (select.selectedIndex !== index) {
-            select.selectedIndex = index;
-        }
-
-        fireSelectEvent(select, 'input');
-        fireSelectEvent(select, 'change');
-
-        return selectedTemplateText(select);
-    }
-
-    function optionValueIsUnique(select, index) {
-        const option = select && select.options && select.options[index];
-        const value = option && option.value != null ? String(option.value) : '';
-
-        if (!value) return false;
-
-        let count = 0;
-
-        Array.from(select.options).forEach(item => {
-            if (item && String(item.value || '') === value) count++;
-        });
-
-        return count === 1;
-    }
-
-    // Second attempt only. A blank or duplicated value would select OAK.
-    function writeTemplateOptionRobust(select, index) {
-        const written = writeTemplateOption(select, index);
-
-        if (optionValueIsUnique(select, index)) {
-            select.value = select.options[index].value;
-            fireSelectEvent(select, 'input');
-            fireSelectEvent(select, 'change');
-        }
-
-        fireSelectEvent(select, 'blur');
-        if (typeof select.blur === 'function') select.blur();
-
-        return written;
-    }
-
-    function setNativeSelectValue(select, value) {
-        const proto = typeof HTMLSelectElement === 'function' ? HTMLSelectElement.prototype : null;
-        const desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
-
-        if (!desc || typeof desc.set !== 'function') return false;
-
-        desc.set.call(select, value);
-        return true;
-    }
-
-    function pressKey(el, key) {
-        if (!el || typeof KeyboardEvent !== 'function' || typeof el.dispatchEvent !== 'function') return;
-
-        ['keydown', 'keyup'].forEach(type => {
-            try {
-                el.dispatchEvent(new KeyboardEvent(type, {
-                    key: key,
-                    bubbles: true,
-                    cancelable: true,
-                    composed: true
-                }));
-            } catch (err) {}
-        });
-    }
-
-    // A manual click updates the page model. Setting the select and firing
-    // events does not. Open the control, click the option, and set the
-    // native value through the prototype setter.
-    function chooseOptionLikeUser(select, index) {
-        const option = select && select.options && select.options[index];
-
-        if (!option) return '';
-
-        if (typeof select.focus === 'function') select.focus();
-        if (typeof select.click === 'function') select.click();
-        pressControl(select);
-        if (typeof option.focus === 'function') option.focus();
-        pressControl(option);
-        if (typeof option.click === 'function') option.click();
-        pressKey(select, 'ArrowDown');
-        pressKey(select, 'Enter');
-        option.selected = true;
-        select.selectedIndex = index;
-
-        if (optionValueIsUnique(select, index)) {
-            setNativeSelectValue(select, option.value);
-        }
-
-        fireSelectEvent(select, 'input');
-        fireSelectEvent(select, 'change');
-
-        return selectedTemplateText(select);
-    }
-
-    function selectExactTemplateOption(select, templateName) {
-        const pick = findTemplateOption(select, templateName);
-
-        if (!pick || pick.ambiguous) return false;
-
-        const written = writeTemplateOption(select, pick.index);
-
-        return written === pick.text && optionMatchesIntent(written, templateIntent(templateName));
-    }
-
-    function exactOptionIndex(select, templateName) {
-        const wanted = String(templateName || '');
-        const options = Array.from((select && select.options) || []);
-
-        for (let i = 0; i < options.length; i++) {
-            const text = options[i] && options[i].text != null ? String(options[i].text).trim() : '';
-
-            if (text === wanted) return i;
-        }
-
-        return -1;
-    }
-
-    // 3.60 selected one row by exact option text, then waited. A plain click
-    // on that option is what moves the page model; setting the displayed
-    // value does not. The selectedIndex fallback runs only when the click
-    // did not already show the option.
-    function clickExactTemplateOption(select, templateName) {
-        const index = exactOptionIndex(select, templateName);
-
-        if (index < 0 || !select || !select.options || !select.options[index]) return false;
-
-        const option = select.options[index];
-
-        if (typeof option.click === 'function') option.click();
-        if (selectedTemplateText(select) === templateName) return true;
-
-        option.selected = true;
-        select.selectedIndex = index;
-
-        if (select.selectedIndex !== index) {
-            option.selected = true;
-            select.selectedIndex = index;
-        }
-
-        if (typeof select.dispatchEvent === 'function' && typeof Event === 'function') {
-            select.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-
-        return selectedTemplateText(select) === templateName;
-    }
-
     function orderedCurrentRows() {
         const assessment = readCurrentCourseAssessment();
         let rows = ((assessment && assessment.current) || []).filter(item => item && item.select);
@@ -1135,52 +957,40 @@
         return rows;
     }
 
-    function rowLooksChanged(select) {
-        let node = select;
+    function rowNeedsTemplate(shown, templateName) {
+        const text = String(shown || '').trim();
 
-        for (let i = 0; i < 6 && node; i++) {
-            const cls = typeof node.className === 'string' ? node.className : '';
+        if (!templateName) return false;
+        if (!text || isOakTemplateDefault(text)) return true;
 
-            if (/\b(ng-dirty|ng-touched|changed|is-dirty|modified)\b/i.test(cls)) return true;
-
-            node = node.parentElement;
-        }
-
-        return false;
+        return !optionMatchesIntent(text, templateIntent(templateName));
     }
 
-    function templateRowRegistered(select, templateName) {
-        const shown = selectedTemplateText(select);
-        const intent = templateIntent(templateName);
+    function rowsNeedingTemplate(rows, templateName) {
+        const seen = {};
+        const needs = [];
 
-        if (!shown || isOakTemplateDefault(shown) || !optionMatchesIntent(shown, intent)) return false;
+        (rows || []).forEach(row => {
+            if (!row || !row.select) return;
 
-        try {
-            if (controlModelStale(select, intent.site)) return false;
-        } catch (err) {}
+            const label = courseNoteLabel(row.courseName);
 
-        let sawIndicator = false;
-        let indicated = false;
+            seen[label] = (seen[label] || 0) + 1;
 
-        try {
-            if (rowLooksChanged(select)) {
-                sawIndicator = true;
-                indicated = true;
+            const slot = label + ' #' + seen[label];
+
+            if (rowNeedsTemplate(selectedTemplateText(row.select), templateName)) {
+                needs.push({ select: row.select, slot: slot });
             }
-        } catch (err) {}
+        });
 
-        try {
-            const button = findApplyUpdateButton();
+        return needs;
+    }
 
-            if (button) {
-                sawIndicator = true;
-                if (!button.disabled) indicated = true;
-            }
-        } catch (err) {}
+    function guidePickNote(templateName, slots) {
+        if (!slots || !slots.length) return 'Highlighted Apply.';
 
-        if (sawIndicator) return indicated;
-
-        return true;
+        return 'Pick ' + templateName + ': ' + slots.join(', ');
     }
 
     function currentTemplateRows() {
@@ -1553,6 +1363,8 @@
     let oakSaveBlockedText = '';
     let highlightCourseNumber = null;
     let highlightIntentFamily = '';
+    let guideTemplateName = '';
+    let guideNoteText = '';
     const csrfHeaders = {};
 
     function publishSaveShape(line) {
@@ -2979,6 +2791,47 @@
         return named.find(item => !item.disabled) || named[0] || null;
     }
 
+    function replaceSaveHighlights(elements) {
+        const keep = [];
+
+        (elements || []).forEach(el => {
+            if (el && keep.indexOf(el) < 0) keep.push(el);
+        });
+
+        saveHighlightNodes.slice().forEach(el => {
+            if (keep.indexOf(el) >= 0) return;
+            try {
+                if (el && el.classList) el.classList.remove('chartcheck-save-highlight');
+            } catch (err) {}
+        });
+        saveHighlightNodes.length = 0;
+        keep.forEach(el => markSaveHighlight(el));
+    }
+
+    function setGuideNote(text) {
+        const next = String(text || '');
+
+        if (next === guideNoteText) return;
+        guideNoteText = next;
+        setReviewNote(next, '');
+    }
+
+    function refreshGuideHighlights() {
+        const rows = guideTemplateName ? orderedCurrentRows() : [];
+        const needs = rowsNeedingTemplate(rows, guideTemplateName);
+
+        if (needs.length) {
+            replaceSaveHighlights(needs.map(item => item.select));
+            setGuideNote(guidePickNote(guideTemplateName, needs.map(item => item.slot)));
+            return;
+        }
+
+        const apply = findApplyUpdateButton();
+
+        replaceSaveHighlights(apply ? [apply] : []);
+        setGuideNote('Highlighted Apply.');
+    }
+
     function stopSaveHighlight() {
         if (saveHighlightTimer) {
             clearInterval(saveHighlightTimer);
@@ -2987,6 +2840,7 @@
 
         clearSaveHighlight();
         saveHighlightYesSeen = false;
+        guideTemplateName = '';
     }
 
     function tickSaveHighlight() {
@@ -2994,25 +2848,17 @@
 
         if (yes) {
             saveHighlightYesSeen = true;
-            saveHighlightNodes.slice().forEach(el => {
-                const text = el && el.textContent ? el.textContent.trim() : '';
-
-                if (el !== yes && text === 'Apply Check Templates Update') {
-                    try { if (el.classList) el.classList.remove('chartcheck-save-highlight'); } catch (err) {}
-                }
-            });
-            for (let i = saveHighlightNodes.length - 1; i >= 0; i--) {
-                const el = saveHighlightNodes[i];
-                const text = el && el.textContent ? el.textContent.trim() : '';
-
-                if (el !== yes && text === 'Apply Check Templates Update') saveHighlightNodes.splice(i, 1);
-            }
-            markSaveHighlight(yes);
+            replaceSaveHighlights([yes]);
             return;
         }
 
         if (saveHighlightYesSeen) {
             stopSaveHighlight();
+            return;
+        }
+
+        if (guideTemplateName) {
+            refreshGuideHighlights();
             return;
         }
 
@@ -3033,83 +2879,29 @@
     }
 
     async function applyClickedTemplate(templateName) {
-        function warn(message) {
-            setReviewNote(message, '');
-        }
-
         try {
-            const intent = templateIntent(templateName);
-            let rows = orderedCurrentRows();
-
-            highlightIntentFamily = intent.site || '';
+            const rows = orderedCurrentRows();
 
             if (!rows.length) {
-                warn(TEMPLATE_NOT_LOADED_WARNING);
+                setReviewNote(TEMPLATE_NOT_LOADED_WARNING, '');
                 return false;
             }
 
-            for (let pass = 0; pass < 3; pass++) {
-                rows = orderedCurrentRows();
-
-                for (let index = 0; index < rows.length; index++) {
-                    const live = orderedCurrentRows();
-                    const row = live[index];
-
-                    if (!row || !row.select) continue;
-
-                    const shown = selectedTemplateText(row.select);
-                    const needs = pass === 0 || isOakTemplateDefault(shown) || !optionMatchesIntent(shown, intent);
-
-                    if (!needs) continue;
-
-                    clickExactTemplateOption(row.select, templateName);
-                    await sleep(500);
-                }
-
-                await sleep(500);
-                rows = orderedCurrentRows();
-
-                const pending = rows.some(row => row && row.select && !templateRowRegistered(row.select, templateName));
-
-                if (!pending) break;
-            }
-
-            rows = orderedCurrentRows();
-
-            const seen = {};
-            const oakSlots = [];
-            const oakSelects = [];
-            const ready = [];
-
-            rows.forEach(row => {
-                const label = courseNoteLabel(row.courseName);
-
-                seen[label] = (seen[label] || 0) + 1;
-
-                const slot = label + ' #' + seen[label];
-                const shown = selectedTemplateText(row.select);
-                const family = templateFamilyShort(shown) || 'OAK';
-
-                ready.push(slot + ' ' + family);
-                if (!templateRowRegistered(row.select, templateName)) {
-                    oakSlots.push(slot);
-                    oakSelects.push(row.select);
-                }
-            });
-
+            highlightIntentFamily = templateIntent(templateName).site || '';
             highlightCourseNumber = highestCourseNumber(rows.map(row => ({ course: row.courseName })));
 
-            const lines = [];
+            const needs = rowsNeedingTemplate(rows, templateName);
+            const note = guidePickNote(templateName, needs.map(item => item.slot));
 
-            if (oakSlots.length) lines.push(oakSlots.map(slot => 'Pick ' + slot + ' by hand').join(' '));
-            lines.push('Highlighted Apply.' + (oakSlots.length ? '' : ' ' + ready.join(', ')));
-            warn(lines.filter(Boolean).slice(0, 3).join('\n'));
+            guideTemplateName = templateName;
+            guideNoteText = note;
+            setReviewNote(note, '');
             clearSaveHighlight();
-            oakSelects.forEach(select => markSaveHighlight(select));
+            needs.forEach(item => markSaveHighlight(item.select));
             startSaveHighlight();
-            return oakSlots.length === 0;
+            return needs.length === 0;
         } catch (err) {
-            warn('Save not sent');
+            setReviewNote('Save not sent', '');
             return false;
         }
     }

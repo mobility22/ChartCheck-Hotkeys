@@ -23,13 +23,13 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.75', /@version\s+3\.75\b/.test(src));
-ok('no leftover 3.74', !/\b3\.74\b/.test(src));
+ok('@version 3.76', /@version\s+3\.76\b/.test(src));
+ok('no leftover 3.75', !/\b3\.75\b/.test(src));
 ok('Q selects ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('W selects ROS_SBRT/SRS', /function applyRosSbrt\(\) \{\s*applyClickedTemplate\('ROS_SBRT\/SRS'\);/.test(src));
 ok('Shift+Q selects RCO_Standard', /function applyRcoStandard\(\) \{\s*applyClickedTemplate\('RCO_Standard'\);/.test(src));
 ok('Shift+W selects RCO_SBRT', /function applyRcoSbrt\(\) \{\s*applyClickedTemplate\('RCO_SBRT'\);/.test(src));
-ok('manual click is the only template writer', src.includes('function selectExactTemplateOption(') && !src.includes('chosenCheckTemplate') && !src.includes('maybeReapplyChosenTemplate'));
+ok('Q names the template to pick and does not write it', src.includes('function guidePickNote(') && src.includes('function rowNeedsTemplate(') && !src.includes('function selectExactTemplateOption(') && !src.includes('chosenCheckTemplate'));
 
 const helpers = new Function(
     "const VALID_CHECK_TEMPLATES = ['ROS_Standard', 'ROS_SBRT/SRS', 'RCO_Standard', 'RCO_SBRT'];\n"
@@ -48,8 +48,7 @@ const helpers = new Function(
     + fn('optionTextOf')
     + fn('optionMatchesIntent')
     + fn('findTemplateOption')
-    + fn('fireSelectEvent')
-    + fn('writeTemplateOption')
+    + fn('rowNeedsTemplate')
     + fn('courseGroupKey')
     + fn('currentCourseCandidates')
     + fn('preferredTemplatePool')
@@ -61,11 +60,10 @@ const helpers = new Function(
     + fn('wrongSiteTemplateWarning')
     + fn('assessCurrentCourseTemplates')
     + fn('chooseCurrentCourseTemplates')
-    + fn('selectExactTemplateOption')
-    + '\nreturn { chooseCurrentCourseTemplates, selectExactTemplateOption, selectedTemplateText };'
+    + '\nreturn { chooseCurrentCourseTemplates, rowNeedsTemplate, selectedTemplateText };'
 )();
 
-ok('choice helpers extract', typeof helpers.chooseCurrentCourseTemplates === 'function' && typeof helpers.selectExactTemplateOption === 'function');
+ok('choice helpers extract', typeof helpers.chooseCurrentCourseTemplates === 'function' && typeof helpers.rowNeedsTemplate === 'function');
 
 function item(text, extra) {
     return Object.assign({
@@ -138,23 +136,13 @@ function makeSelect(texts, selected) {
     return select;
 }
 
-const qSelect = makeSelect(['OAK_standard', 'ROS_Standard', 'ROS_SBRT/SRS', 'RCO_Standard', 'RCO_SBRT'], 0);
-ok('Q sets ROS_Standard by exact text and does not use select.value', helpers.selectExactTemplateOption(qSelect, 'ROS_Standard') === true && helpers.selectedTemplateText(qSelect) === 'ROS_Standard' && qSelect.valueWrites === 0 && qSelect.selectedIndex === 1);
+ok('an OAK row still needs ROS_Standard', helpers.rowNeedsTemplate('OAK_standard', 'ROS_Standard') === true);
+ok('a row already on ROS_Standard does not need a pick', helpers.rowNeedsTemplate('ROS_Standard', 'ROS_Standard') === false);
+ok('W still needs a row that is only on the standard template', helpers.rowNeedsTemplate('ROS_Standard', 'ROS_SBRT/SRS') === true);
+ok('Shift+Q leaves a row that already shows RCO_Standard', helpers.rowNeedsTemplate('RCO_Standard', 'RCO_Standard') === false);
+ok('Shift+W still needs a standard RCO row', helpers.rowNeedsTemplate('RCO_Standard', 'RCO_SBRT') === true);
 
-const wSelect = makeSelect(['OAK_standard', 'ROS_Standard', 'ROS_SBRT/SRS', 'RCO_Standard', 'RCO_SBRT'], 0);
-ok('W sets ROS_SBRT/SRS exactly', helpers.selectExactTemplateOption(wSelect, 'ROS_SBRT/SRS') === true && helpers.selectedTemplateText(wSelect) === 'ROS_SBRT/SRS' && wSelect.selectedIndex === 2);
-
-const shiftQ = makeSelect(['OAK_standard', 'ROS_Standard', 'ROS_SBRT/SRS', 'RCO_Standard', 'RCO_SBRT'], 0);
-ok('Shift+Q sets RCO_Standard exactly', helpers.selectExactTemplateOption(shiftQ, 'RCO_Standard') === true && helpers.selectedTemplateText(shiftQ) === 'RCO_Standard');
-
-const shiftW = makeSelect(['OAK_standard', 'ROS_Standard', 'ROS_SBRT/SRS', 'RCO_Standard', 'RCO_SBRT'], 0);
-ok('Shift+W sets RCO_SBRT exactly', helpers.selectExactTemplateOption(shiftW, 'RCO_SBRT') === true && helpers.selectedTemplateText(shiftW) === 'RCO_SBRT');
-
-const wrong = makeSelect(['OAK_standard', 'ROS_Standard'], 0);
-ok('a name that is not on the dropdown does not change it', helpers.selectExactTemplateOption(wrong, 'RCO_Standard') === false && wrong.selectedIndex === 0 && helpers.selectedTemplateText(wrong) === 'OAK_standard');
-
-const near = makeSelect(['OAK_standard', 'ROS_standard'], 0);
-ok('ROS_standard still matches the ROS Standard button', helpers.selectExactTemplateOption(near, 'ROS_Standard') === true && helpers.selectedTemplateText(near) === 'ROS_standard' && near.selectedIndex === 1);
+ok('ROS_standard already counts as the ROS standard target', helpers.rowNeedsTemplate('ROS_standard', 'ROS_Standard') === false);
 
 if (failed) {
     process.exitCode = 1;

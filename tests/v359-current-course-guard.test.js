@@ -28,17 +28,18 @@ const BLANK = 'The check template is not selected. Select the RCO or ROS templat
 const NOT_LOADED = 'Template not loaded. The current course check template did not appear. Review is stopped.';
 const UNVERIFIED = 'Template needed / cannot verify template';
 
-ok('@version 3.75', /@version\s+3\.75\b/.test(src));
-ok('no leftover 3.74', !/\b3\.74\b/.test(src));
+ok('@version 3.76', /@version\s+3\.76\b/.test(src));
+ok('no leftover 3.75', !/\b3\.75\b/.test(src));
 ok('OAK warning is unchanged', src.includes(OAK));
 ok('blank template warning is present', src.includes(BLANK));
 ok('not-loaded warning is present', src.includes(NOT_LOADED));
 ok('unverified warning is present', src.includes(UNVERIFIED));
 ok('manual Q/W buttons select the 3.56 option names', src.includes("applyClickedTemplate('ROS_Standard')") && src.includes("applyClickedTemplate('ROS_SBRT/SRS')") && src.includes("applyClickedTemplate('RCO_Standard')") && src.includes("applyClickedTemplate('RCO_SBRT')"));
-ok('manual selection leaves select.value to the unique-value retry', (() => {
-    const start = src.indexOf('function writeTemplateOption(');
-    const end = src.indexOf('function optionValueIsUnique(');
-    return start >= 0 && end > start && !/select\.value\s*=/.test(src.slice(start, end));
+ok('Q does not write a template dropdown', (() => {
+    const start = src.indexOf('async function applyClickedTemplate(');
+    const end = src.indexOf('function oakTemplateWarning', start);
+    const body = src.slice(start, end);
+    return start >= 0 && end > start && !/select\.value\s*=/.test(body) && !/selectedIndex\s*=/.test(body) && !/\.click\(/.test(body) && !/dispatchEvent\(/.test(body);
 })());
 ok('automatic paths do not click Yes, update', !/function (reviewUntilFail|reviewApproveUntilFail|approveOnce|refreshPatientSiteGray|haltReviewIfOakTemplate|ensureReviewTemplates)\([\s\S]*?clickYesUpdate\(/.test(src));
 ok('unused check-ready helpers stay gone', !src.includes('function areChecksReady(') && !src.includes('function hasCheckResults(') && !src.includes('function isLoadNextEnabled(') && !src.includes('dialogPollMs') && !src.includes('dialogTimeoutMs'));

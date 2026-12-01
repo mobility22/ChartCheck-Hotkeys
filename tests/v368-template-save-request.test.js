@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.75', /@version\s+3\.75\b/.test(src));
-ok('no leftover 3.74', !/\b3\.74\b/.test(src));
+ok('@version 3.76', /@version\s+3\.76\b/.test(src));
+ok('no leftover 3.75', !/\b3\.75\b/.test(src));
 ok('save notes do not include alert', !src.includes('alert('));
 
 const helpers = new Function(
@@ -42,14 +42,10 @@ const helpers = new Function(
     + fn('isControlVisible')
     + fn('findActionButton')
     + fn('pressControl')
-    + fn('optionValueIsUnique')
     + fn('selectedTemplateText')
-    + fn('fireSelectEvent')
-    + fn('writeTemplateOption')
-    + fn('writeTemplateOptionRobust')
     + fn('readSavedTemplate')
     + fn('createSaveWatcher')
-    + "\nreturn { safeRequestPath, formatSaveReport, formatCourseReadings, savedTemplateToken, findActionButton, pressControl, writeTemplateOptionRobust, readSavedTemplate, createSaveWatcher, setButtons(list) { buttons = list; } };"
+    + "\nreturn { safeRequestPath, formatSaveReport, formatCourseReadings, savedTemplateToken, findActionButton, pressControl, readSavedTemplate, createSaveWatcher, setButtons(list) { buttons = list; } };"
 )();
 
 ok('save helpers extract', typeof helpers.safeRequestPath === 'function');
@@ -87,29 +83,6 @@ helpers.setButtons([
     { textContent: 'Yes, update', disabled: false, id: 'dialog', click() {} }
 ]);
 ok('Yes, update uses the last visible enabled button', helpers.findActionButton('Yes, update').id === 'dialog');
-
-const blank = {
-    options: [{ text: 'OAK_standard', value: '', selected: true }, { text: 'ROS_Standard', value: '', selected: false }],
-    selectedIndex: 0,
-    valueWrites: 0,
-    blurs: 0,
-    events: [],
-    dispatchEvent(event) { blank.events.push(event.type); return true; },
-    blur() { blank.blurs++; }
-};
-Object.defineProperty(blank, 'value', { get() { return ''; }, set() { blank.valueWrites++; } });
-ok('a blank option value is not assigned on the retry', helpers.writeTemplateOptionRobust(blank, 1) === 'ROS_Standard' && blank.valueWrites === 0 && blank.events.indexOf('blur') >= 0);
-
-const unique = {
-    options: [{ text: 'OAK_standard', value: 'oak', selected: true }, { text: 'ROS_Standard', value: 'ros', selected: false }],
-    selectedIndex: 0,
-    valueWrites: 0,
-    events: [],
-    dispatchEvent() { return true; },
-    blur() {}
-};
-Object.defineProperty(unique, 'value', { get() { return unique.options[unique.selectedIndex].value; }, set(v) { unique.valueWrites++; unique.selectedIndex = unique.options.findIndex(option => option.value === v); } });
-ok('a unique option value is assigned on the retry', helpers.writeTemplateOptionRobust(unique, 1) === 'ROS_Standard' && unique.valueWrites === 1 && unique.selectedIndex === 1);
 
 const seen = [];
 function FakeXHR() {}

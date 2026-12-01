@@ -26,8 +26,8 @@ function fn(name) {
 const OAK = 'The check template is OAK. Change it to the RCO template for this course. Review is stopped.';
 const WRONG = 'The check template does not match this site. Change it to the RCO template. Review is stopped.';
 
-ok('@version 3.75', /@version\s+3\.75\b/.test(src));
-ok('no leftover 3.74', !/\b3\.74\b/.test(src));
+ok('@version 3.76', /@version\s+3\.76\b/.test(src));
+ok('no leftover 3.75', !/\b3\.75\b/.test(src));
 ok('wrong-site warning is present', src.includes(WRONG));
 ok('OAK detection is not limited to the OAK_ prefix', !/function isOakTemplateDefault\([\s\S]*?return \/\^OAK_\/i\.test/.test(src));
 
@@ -63,11 +63,9 @@ const helpers = new Function(
     + fn('templateChoiceWarning')
     + fn('templateMismatchWarning')
     + fn('selectedTemplateText')
-    + fn('fireSelectEvent')
-    + fn('writeTemplateOption')
-    + fn('selectExactTemplateOption')
+    + fn('rowNeedsTemplate')
     + fn('textsMatchIntent')
-    + '\nreturn { isOakTemplateDefault, optionLooksLikeCheckTemplate, assessCurrentCourseTemplates, selectExactTemplateOption, selectedTemplateText, templateFamily };'
+    + '\nreturn { isOakTemplateDefault, optionLooksLikeCheckTemplate, assessCurrentCourseTemplates, rowNeedsTemplate, selectedTemplateText, templateFamily };'
 )();
 
 ok('rancho helpers extract', typeof helpers.isOakTemplateDefault === 'function' && typeof helpers.assessCurrentCourseTemplates === 'function');
@@ -124,10 +122,10 @@ function makeSelect(texts, selected) {
 }
 
 const ranchoSelect = makeSelect(['OAK standard', 'RCO standard', 'RCO SBRT'], 0);
-ok('Shift+Q on a Rancho dropdown selects RCO standard, not OAK', helpers.selectExactTemplateOption(ranchoSelect, 'RCO_Standard') === true && helpers.selectedTemplateText(ranchoSelect) === 'RCO standard' && ranchoSelect.selectedIndex === 1 && ranchoSelect.valueWrites === 0);
+ok('Shift+Q on a Rancho page still needs an OAK row and not one already on RCO', helpers.rowNeedsTemplate('OAK standard', 'RCO_Standard') === true && helpers.rowNeedsTemplate('RCO standard', 'RCO_Standard') === false);
 
 const ranchoSbrt = makeSelect(['OAK standard', 'RCO standard', 'RCO SBRT'], 0);
-ok('Shift+W on a Rancho dropdown selects RCO SBRT', helpers.selectExactTemplateOption(ranchoSbrt, 'RCO_SBRT') === true && helpers.selectedTemplateText(ranchoSbrt) === 'RCO SBRT' && ranchoSbrt.selectedIndex === 2);
+ok('Shift+W on a Rancho page still needs a standard RCO row', helpers.rowNeedsTemplate('RCO standard', 'RCO_SBRT') === true && helpers.rowNeedsTemplate('RCO SBRT', 'RCO_SBRT') === false);
 
 if (failed) {
     process.exitCode = 1;
