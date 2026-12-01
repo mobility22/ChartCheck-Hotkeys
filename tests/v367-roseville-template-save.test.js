@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.72', /@version\s+3\.72\b/.test(src));
-ok('no leftover 3.71', !/\b3\.71\b/.test(src));
+ok('@version 3.73', /@version\s+3\.73\b/.test(src));
+ok('no leftover 3.72', !/\b3\.72\b/.test(src));
 ok('Q on Roseville asks for ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
 ok('the first template write does not assign select.value', (() => {
@@ -103,6 +103,9 @@ const helpers = new Function(
     + "function describeControl(el) { return el ? 'stub' : 'none'; }\n"
     + "function clickRecord() { return { apply: null, yes: null }; }\n"
     + "function findElementByText() { return null; }\n"
+    + "let blockOakSave = false;\n"
+    + "let oakSaveBlocked = false;\n"
+    + "let oakSaveBlockedText = '';\n"
     + "\nreturn { applyClickedTemplate, writeTemplateOption, writeTemplateOptionRobust, selectedTemplateText, setState(state) { S = state; } };"
 )();
 

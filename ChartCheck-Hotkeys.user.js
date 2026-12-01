@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.72
+// @version      3.73
 // @match        https://10.231.132.118/*
 // @run-at       document-start
 // @grant        GM_info
@@ -509,6 +509,21 @@
         });
 
         return found;
+    }
+
+    function cancelTemplateDialog() {
+        const labels = ['Cancel', 'No', 'No, cancel', 'Close'];
+
+        for (let i = 0; i < labels.length; i++) {
+            const el = findElementByText(labels[i]);
+
+            if (el && typeof el.click === 'function') {
+                el.click();
+                return true;
+            }
+        }
+
+        return false;
     }
 
     function findAllTextMatches(text, root = document) {
@@ -1125,6 +1140,8 @@
 
         raw = raw.split('?')[0].split('#')[0];
         raw = raw.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ':id');
+        raw = raw.replace(/(\/patient\/)[^/]+/gi, '$1:id');
+        raw = raw.replace(/(\/ncalradonc-id\/)[^/]+/gi, '$1:id');
 
         const parts = raw.split('/').map(seg => {
             if (!seg) return seg;
@@ -1315,13 +1332,16 @@
         if (!list.length) return '';
 
         const seen = {};
-        const parts = list.map(entry => {
+        const parts = [];
+        const bad = list.some(entry => intentFamily && entry.family !== intentFamily);
+
+        list.forEach(entry => {
             const label = entry.course != null ? 'C' + entry.course : 'course ?';
 
             seen[label] = (seen[label] || 0) + 1;
-            return label + ' #' + seen[label] + ' ' + entry.family;
+            if (bad && intentFamily && entry.family === intentFamily) return;
+            parts.push(label + ' #' + seen[label] + ' ' + entry.family);
         });
-        const bad = list.some(entry => intentFamily && entry.family !== intentFamily);
 
         return (bad ? 'NOT saved: ' : 'Saved: ') + parts.join(', ');
     }
@@ -1334,10 +1354,8 @@
             const upper = String(method || 'GET').toUpperCase();
             const path = safeRequestPath(url);
 
-            if (upper === 'GET') {
-                if (path.indexOf('check-templates') >= 0) lastCheckTemplatesUrl = String(url || '');
-                return;
-            }
+            rememberObservedUrl(url);
+            if (upper === 'GET') return;
             if (path.indexOf('check-templates') < 0 && path.indexOf('/weekly-check/api/') < 0) return;
 
             const text = bodyToText(body);
@@ -1346,8 +1364,10 @@
             const source = scriptTemplatePost ? 'script' : 'manual';
 
             templatePostLog[source] = summary;
-            if (source === 'manual') learnTemplateSkeleton(text);
-            if (path.indexOf('check-templates') >= 0) lastCheckTemplatesUrl = String(url || '');
+            if (source === 'manual') {
+                learnTemplateSkeleton(text);
+                rememberManualPlanOrder(text);
+            }
 
             const line = (source === 'manual' ? 'Manual save POST: ' : 'Script save POST: ')
                 + upper + ' ' + path + ' ' + (Number(status) || 0)
@@ -1404,6 +1424,12 @@
 
     const saveShapes = [];
     let lastCheckTemplatesUrl = '';
+    let lastPatientRoot = '';
+    let manualPlanOrder = [];
+    let checkIdOrder = [];
+    let blockOakSave = false;
+    let oakSaveBlocked = false;
+    let oakSaveBlockedText = '';
     const csrfHeaders = {};
 
     function publishSaveShape(line) {
@@ -1557,11 +1583,13 @@
         const win = pageWindow();
         const fetchFn = win && typeof win.fetch === 'function' ? win.fetch : null;
 
-        if (!skeleton || !lastCheckTemplatesUrl || !fetchFn || courseNumber == null) {
+        const postUrl = patientCheckTemplatesUrl();
+
+        if (!skeleton || !postUrl || !fetchFn || courseNumber == null) {
             return { ok: false, entries: [], status: 0 };
         }
 
-        const got = await fetchFn(lastCheckTemplatesUrl, { credentials: 'include' });
+        const got = await fetchFn(postUrl, { credentials: 'include' });
         const text = got && typeof got.text === 'function' ? await got.text() : '';
         const data = JSON.parse(text);
         const replaced = replaceTemplatesForCourse(data, templateName, courseNumber, skeleton.templateKeys, null, 0);
@@ -1574,13 +1602,13 @@
             headers[name] = csrfHeaders[name];
         });
 
-        const posted = await fetchFn(lastCheckTemplatesUrl, {
+        const posted = await fetchFn(postUrl, {
             method: 'POST',
             credentials: 'include',
             headers: headers,
             body: JSON.stringify(data)
         });
-        const again = await fetchFn(lastCheckTemplatesUrl, { credentials: 'include' });
+        const again = await fetchFn(postUrl, { credentials: 'include' });
         const savedText = again && typeof again.text === 'function' ? await again.text() : '';
 
         return {
@@ -1630,6 +1658,18 @@
         return parts.join(' / ');
     }
 
+    function shouldBlockOakSave(body) {
+        if (!blockOakSave) return false;
+
+        const text = bodyToText(body);
+
+        if (!bodyHasOakTemplate(text)) return false;
+
+        oakSaveBlocked = true;
+        oakSaveBlockedText = text;
+        return true;
+    }
+
     function installTemplateBodyHook() {
         const root = pageWindow();
 
@@ -1648,6 +1688,15 @@
                 const body = init && init.body;
 
                 rememberRequestHeaders(init && init.headers);
+                rememberObservedUrl(url);
+                if (String(method).toUpperCase() !== 'GET' && shouldBlockOakSave(body)) {
+                    return Promise.resolve({
+                        ok: false,
+                        status: 499,
+                        text: function () { return Promise.resolve(''); },
+                        clone: function () { return this; }
+                    });
+                }
                 const result = originalFetch.apply(this, arguments);
                 const tracked = result && typeof result.then === 'function' ? result : Promise.resolve(result);
 
@@ -1674,6 +1723,11 @@
             };
             XHR.prototype.send = function (body) {
                 const info = this.__chartcheckTemplate || {};
+
+                if (String(info.method || 'GET').toUpperCase() !== 'GET' && shouldBlockOakSave(body)) {
+                    try { this.abort(); } catch (err) {}
+                    return;
+                }
 
                 this.addEventListener('loadend', () => {
                     const method = info.method || 'GET';
@@ -2193,7 +2247,7 @@
         return stale || differs;
     }
 
-    async function readSavedEntries(records, fetchSaved) {
+    async function readSavedEntries(records, fetchSaved, courseNumber) {
         const list = records || [];
         const gets = list.filter(item => item && item.method === 'GET' && /check-templates/i.test(item.path || ''));
         const posts = list.filter(item => item && item.method !== 'GET' && /check-templates/i.test(item.path || ''));
@@ -2202,7 +2256,7 @@
         if (!item || !item.url || typeof fetchSaved !== 'function') return [];
 
         try {
-            return summarizeTemplateBody(await fetchSaved(item.url)).entries;
+            return entriesFromTemplatePost(await fetchSaved(item.url), courseNumber);
         } catch (err) {
             return [];
         }
@@ -2220,7 +2274,7 @@
     }
 
     function rememberPlan(planSer, templateName, course) {
-        if (!Number.isFinite(planSer)) return;
+        if (!(typeof planSer === 'number' && planSer > 0)) return;
 
         const existing = planRows.find(row => row.planSer === planSer);
 
@@ -2251,10 +2305,10 @@
     function learnFromResponse(url, text) {
         const path = safeRequestPath(url);
 
+        rememberObservedUrl(url);
         if (path.indexOf('check-templates') < 0 && path.indexOf('/weekly-check/api/') < 0 && path.indexOf('/check/') < 0) {
             return;
         }
-        if (path.indexOf('check-templates') >= 0) lastCheckTemplatesUrl = String(url || '');
 
         let data = null;
 
@@ -2264,19 +2318,18 @@
             data = null;
         }
 
-        function walk(node, course, depth, budget) {
+        function walk(node, course, depth, budget, parentKey) {
             if (!node || typeof node !== 'object' || depth > 8 || budget.left <= 0) return;
             if (budget.seen.has(node)) return;
             budget.seen.add(node);
             budget.left--;
 
             if (Array.isArray(node)) {
-                node.forEach(item => walk(item, course, depth + 1, budget));
+                node.forEach(item => walk(item, course, depth + 1, budget, parentKey));
                 return;
             }
 
             let serial = course;
-            let planSer = null;
             let uuid = '';
             let name = '';
 
@@ -2291,20 +2344,22 @@
                         if (parsed != null) serial = parsed;
                     }
                 }
-                if (field === 'planSer' && typeof value === 'number') planSer = value;
                 if (typeof value === 'string' && isUuid(value) && /template|id/i.test(field)) uuid = value;
                 if (typeof value === 'string' && knownTemplateName(value)) name = knownTemplateName(value);
             });
 
             if (uuid && name) templateIdNames[uuid.toLowerCase()] = name;
-            if (planSer != null) rememberPlan(planSer, name || templateNameForId(uuid), serial);
+
+            const planSer = planIdFromNode(node, parentKey);
+
+            if (planSer > 0) rememberPlan(planSer, name || templateNameForId(uuid), serial);
 
             Object.keys(node).forEach(key => {
-                if (node[key] && typeof node[key] === 'object') walk(node[key], serial, depth + 1, budget);
+                if (node[key] && typeof node[key] === 'object') walk(node[key], serial, depth + 1, budget, key);
             });
         }
 
-        if (data) walk(data, null, 0, { left: 400, seen: new Set() });
+        if (data) walk(data, null, 0, { left: 400, seen: new Set() }, '');
     }
 
     function formatPlanAssignments(text) {
@@ -2332,8 +2387,8 @@
                 name = knownTemplateName(item.templateId);
             }
 
-            rememberPlan(item.planSer, name, null);
-            parts.push('planSer ' + item.planSer + ' -> ' + (name || 'uuid?'));
+            if (item.planSer > 0) rememberPlan(item.planSer, name, null);
+            parts.push('#' + (parts.length + 1) + ' ' + (name || 'uuid?'));
         });
 
         if (!parts.length) return '';
@@ -2386,6 +2441,186 @@
         return '';
     }
 
+    function planIdFromNode(node, parentKey) {
+        if (!node || typeof node !== 'object' || Array.isArray(node)) return 0;
+
+        let named = 0;
+        let fallback = 0;
+        let planLike = /plan/i.test(String(parentKey || ''));
+
+        Object.keys(node).forEach(field => {
+            const value = node[field];
+            const lower = String(field).toLowerCase();
+
+            if (typeof value === 'string' && (isUuid(value) || knownTemplateName(value)) && /template|check|name/i.test(field)) {
+                planLike = true;
+            }
+
+            let parsed = 0;
+
+            if (typeof value === 'number' && value > 0) parsed = value;
+            else if (typeof value === 'string' && /^\d{2,}$/.test(value)) parsed = Number(value);
+
+            if (!(parsed > 0)) return;
+            if (lower === 'planser' || lower === 'planserial' || lower === 'planserialnumber' || lower === 'planid') named = parsed;
+            else if (lower === 'id' || lower === 'ser') fallback = parsed;
+        });
+
+        if (named > 0) return named;
+        if (planLike && fallback > 0) return fallback;
+
+        return 0;
+    }
+
+    function rememberObservedUrl(url) {
+        const path = String(url || '').split('#')[0].split('?')[0];
+        const checkId = path.match(/\/check\/ncalradonc-id\/(\d+)/i);
+
+        if (checkId) {
+            const id = Number(checkId[1]);
+
+            if (id > 0 && checkIdOrder.indexOf(id) < 0) checkIdOrder.push(id);
+            if (id > 0) rememberPlan(id, '', null);
+        }
+
+        const patient = path.match(/\/weekly-check\/api\/ncalradonc\/patient\/([^/]+)/i);
+
+        if (patient && patient[1] && patient[1].toLowerCase() !== 'check-templates') {
+            const token = patient[0];
+            const at = path.toLowerCase().indexOf(token.toLowerCase());
+
+            if (at >= 0) lastPatientRoot = path.slice(0, at + token.length);
+        }
+
+        if (/\/weekly-check\/api\/ncalradonc\/patient\/[^/]+\/check-templates\/?$/i.test(path)) {
+            lastCheckTemplatesUrl = path;
+        }
+    }
+
+    function patientCheckTemplatesUrl() {
+        if (/\/patient\/[^/]+\/check-templates/i.test(lastCheckTemplatesUrl)) return lastCheckTemplatesUrl;
+        if (/\/patient\/[^/]+$/i.test(lastPatientRoot)) return lastPatientRoot.replace(/\/$/, '') + '/check-templates';
+
+        return '';
+    }
+
+    function rememberManualPlanOrder(text) {
+        let data = null;
+
+        try {
+            data = JSON.parse(String(text || ''));
+        } catch (err) {
+            data = null;
+        }
+
+        if (!Array.isArray(data)) return;
+
+        const order = [];
+
+        data.forEach(item => {
+            if (item && typeof item.planSer === 'number' && item.planSer > 0) order.push(item.planSer);
+        });
+
+        if (order.length) manualPlanOrder = order;
+    }
+
+    function planSerialsForDropdowns(courseNumber, count) {
+        const label = courseNumber != null ? 'C' + courseNumber : 'course ?';
+        const needed = count > 0 ? count : 0;
+        const scoped = planRows.filter(row => row.planSer > 0 && courseNumber != null && row.course === courseNumber).map(row => row.planSer);
+        let serials = [];
+
+        if (needed && scoped.length === needed) serials = scoped.slice();
+        else if (needed && manualPlanOrder.length === needed) serials = manualPlanOrder.slice();
+        else if (needed && checkIdOrder.length === needed) serials = checkIdOrder.slice();
+        else if (needed && !scoped.length && !manualPlanOrder.length && !checkIdOrder.length) {
+            const any = planRows.filter(row => row.planSer > 0 && row.course == null).map(row => row.planSer);
+
+            if (any.length === needed) serials = any.slice();
+        }
+
+        if (serials.length !== needed || serials.some(value => !(value > 0))) {
+            const found = scoped.length;
+            const slot = found > 0 && found < needed ? found + 1 : 1;
+
+            return { plans: [], missing: 'planSer missing for ' + label + ' #' + slot };
+        }
+
+        return { plans: serials, missing: '' };
+    }
+
+    function buildCourseTemplateBody(templateId, serials) {
+        const list = serials || [];
+
+        if (!list.length || !templateId || list.some(value => !(value > 0))) return null;
+
+        return list.map(planSer => ({ planSer: planSer, templateId: templateId }));
+    }
+
+    function entriesFromTemplatePost(text, courseNumber) {
+        let data = null;
+
+        try {
+            data = JSON.parse(String(text || ''));
+        } catch (err) {
+            data = null;
+        }
+
+        if (!Array.isArray(data)) return summarizeTemplateBody(text).entries;
+
+        const entries = [];
+
+        data.forEach(item => {
+            if (!item || typeof item !== 'object') return;
+
+            let name = '';
+
+            if (typeof item.templateId === 'string' && isUuid(item.templateId)) name = templateNameForId(item.templateId);
+            else if (typeof item.templateId === 'string') name = knownTemplateName(item.templateId);
+
+            const family = templateFamilyShort(name);
+
+            if (!family) return;
+
+            const course = typeof item.course === 'number' ? item.course : courseNumber;
+
+            entries.push({ course: course, family: family, name: name });
+        });
+
+        return entries.length ? entries : summarizeTemplateBody(text).entries;
+    }
+
+    function bodyHasOakTemplate(text) {
+        return /OAK/i.test(formatPlanAssignments(text));
+    }
+
+    function oakBlockedNote(text, courseNumber) {
+        let data = null;
+
+        try {
+            data = JSON.parse(String(text || ''));
+        } catch (err) {
+            data = null;
+        }
+
+        const label = courseNumber != null ? 'C' + courseNumber : 'course ?';
+        const parts = [];
+
+        if (Array.isArray(data)) {
+            data.forEach((item, index) => {
+                let name = '';
+
+                if (item && typeof item.templateId === 'string' && isUuid(item.templateId)) name = templateNameForId(item.templateId);
+                else if (item && typeof item.templateId === 'string') name = knownTemplateName(item.templateId);
+                if (templateFamilyShort(name) === 'OAK') parts.push(label + ' #' + (index + 1) + ' OAK');
+            });
+        }
+
+        if (!parts.length) return 'NOT saved: OAK was in the save. The dialog was cancelled.';
+
+        return 'NOT saved: ' + parts.join(', ') + '. The dialog was cancelled.';
+    }
+
     function plansForCourse(courseNumber) {
         let rows = planRows.filter(row => courseNumber != null && row.course === courseNumber);
 
@@ -2396,7 +2631,7 @@
         const seen = {};
 
         return chosen.filter(row => {
-            if (!Number.isFinite(row.planSer) || seen[row.planSer]) return false;
+            if (!(row.planSer > 0) || seen[row.planSer]) return false;
             seen[row.planSer] = true;
             return true;
         });
@@ -2407,12 +2642,17 @@
         (selects || []).forEach(learnIdsFromSelect);
 
         const courseLabel = courseNumber != null ? 'C' + courseNumber : 'course ?';
-        const plans = plansForCourse(courseNumber);
+        const resolved = planSerialsForDropdowns(courseNumber, (selects || []).length);
         const templateId = targetTemplateId(templateName, selects);
+        const postUrl = patientCheckTemplatesUrl();
 
-        if (!plans.length) return { ok: false, fallback: true, note: 'Cannot post: planSer not found for ' + courseLabel };
+        if (resolved.missing) return { ok: false, fallback: true, note: resolved.missing };
         if (!templateId) return { ok: false, fallback: true, note: 'Cannot post: template id not found for ' + templateName };
-        if (!lastCheckTemplatesUrl) return { ok: false, fallback: true, note: 'Cannot post: check-templates url not found' };
+        if (!postUrl) return { ok: false, fallback: true, note: 'Cannot post: patient check-templates url not found' };
+
+        const body = buildCourseTemplateBody(templateId, resolved.plans);
+
+        if (!body) return { ok: false, fallback: true, note: 'planSer missing for ' + courseLabel + ' #1' };
 
         const win = pageWindow();
         const fetchFn = win && typeof win.fetch === 'function' ? win.fetch : null;
@@ -2425,12 +2665,11 @@
             headers[name] = csrfHeaders[name];
         });
 
-        const body = plans.map(row => ({ planSer: row.planSer, templateId: templateId }));
         let posted;
 
         try {
             scriptTemplatePost = true;
-            posted = await fetchFn(lastCheckTemplatesUrl, {
+            posted = await fetchFn(postUrl, {
                 method: 'POST',
                 credentials: 'include',
                 headers: headers,
@@ -2443,22 +2682,22 @@
         const status = posted && posted.status || 0;
 
         if (status < 200 || status >= 300) {
-            return { ok: false, fallback: true, note: 'Direct POST status ' + status + '. Posted ' + plans.length + ' plans' };
+            return { ok: false, fallback: true, note: 'Direct POST status ' + status + '. Posted ' + body.length + ' plans' };
         }
 
         let entries = [];
 
         try {
-            const again = await fetchFn(lastCheckTemplatesUrl, { credentials: 'include' });
+            const again = await fetchFn(postUrl, { credentials: 'include' });
             const savedText = again && typeof again.text === 'function' ? await again.text() : '';
 
-            learnFromResponse(lastCheckTemplatesUrl, savedText);
-            entries = summarizeTemplateBody(savedText).entries;
+            learnFromResponse(postUrl, savedText);
+            entries = entriesFromTemplatePost(savedText, courseNumber);
         } catch (err) {
             entries = [];
         }
 
-        return { ok: true, fallback: false, posted: plans.length, entries: entries, note: 'Posted ' + plans.length + ' plans' };
+        return { ok: true, fallback: false, posted: body.length, entries: entries, note: 'Posted ' + body.length + ' plans' };
     }
 
     async function applyClickedTemplate(templateName) {
@@ -2499,6 +2738,7 @@
         let applied = false;
         let yes = false;
         let attempt = 1;
+        let clickNote = '';
 
         try {
             scriptTemplatePost = true;
@@ -2530,42 +2770,118 @@
                 directNote = direct.note;
             }
 
-            if (loadTemplateSkeleton() && lastCheckTemplatesUrl && !(direct && direct.ok)) {
+            const planMissing = !!(direct && direct.note && String(direct.note).indexOf('planSer missing') === 0);
+
+            if (!planMissing && loadTemplateSkeleton() && patientCheckTemplatesUrl() && !(direct && direct.ok)) {
                 replayResult = await replayLearnedSave(templateName, highestCourseNumber(setRows));
             }
 
             async function commit(robust) {
-                if (robust) setRows = writeAll(true);
-                else {
-                    selects.forEach((select, index) => {
-                        if (controlModelStale(select, templateIntent(templateName).site)) {
-                            chooseOptionLikeUser(select, picks[index].index);
+                const rows = [];
+
+                for (let index = 0; index < selects.length; index++) {
+                    let text = chooseOptionLikeUser(selects[index], picks[index].index);
+                    let registered = false;
+
+                    for (let wait = 0; wait < 10 && !registered; wait++) {
+                        const shown = selectedTemplateText(selects[index]);
+
+                        if (optionMatchesIntent(shown, templateIntent(templateName))) {
+                            text = shown;
+                            registered = true;
+                            break;
                         }
+
+                        await sleep(100);
+                    }
+
+                    if (!registered) {
+                        text = chooseOptionLikeUser(selects[index], picks[index].index);
+                        const shown = selectedTemplateText(selects[index]);
+
+                        if (optionMatchesIntent(shown, templateIntent(templateName))) {
+                            text = shown;
+                            registered = true;
+                        }
+                    }
+
+                    rows.push({
+                        text: text,
+                        course: targets[index] && targets[index].courseName,
+                        registered: registered
                     });
                 }
 
+                setRows = rows;
+
+                if (rows.some(row => !row.registered)) {
+                    const index = rows.findIndex(row => !row.registered);
+                    const label = courseNoteLabel(rows[index] && rows[index].course);
+
+                    return {
+                        applied: false,
+                        yes: false,
+                        cancelled: false,
+                        note: 'selection did not register for ' + label + ' #' + (index + 1)
+                    };
+                }
+
+                blockOakSave = true;
+                oakSaveBlocked = false;
+                oakSaveBlockedText = '';
+
                 const didApply = await clickApplyUpdate(robust);
+
+                if (oakSaveBlocked) {
+                    blockOakSave = false;
+                    cancelTemplateDialog();
+                    return {
+                        applied: didApply,
+                        yes: false,
+                        cancelled: true,
+                        note: oakBlockedNote(oakSaveBlockedText, highestCourseNumber(rows))
+                    };
+                }
+
                 let didYes = false;
 
                 if (didApply) didYes = (await clickYesUpdate(robust)) === true;
+
+                if (oakSaveBlocked) {
+                    blockOakSave = false;
+                    cancelTemplateDialog();
+                    return {
+                        applied: didApply,
+                        yes: false,
+                        cancelled: true,
+                        note: oakBlockedNote(oakSaveBlockedText, highestCourseNumber(rows))
+                    };
+                }
+
+                blockOakSave = false;
                 if (didYes) await waitForYesDialogToClose();
                 await waitForSaveIdle(watcher);
-                return { applied: didApply, yes: didYes };
+                return { applied: didApply, yes: didYes, cancelled: false, note: '' };
             }
 
             const resourceWatch = watchPageResources();
 
             if (!replayResult && !earlyMiss) {
                 const first = await commit(false);
+
                 applied = first.applied;
                 yes = first.yes;
+                if (first.note) clickNote = first.note;
+
                 const sawRequest = watcher.writes().length > 0 || resourceWatch.seen().length > 0;
 
-                if (!sawRequest || scriptPostIsStale(templateIntent(templateName).site)) {
+                if (!first.cancelled && (!sawRequest || scriptPostIsStale(templateIntent(templateName).site))) {
                     attempt = 2;
                     const second = await commit(true);
+
                     applied = second.applied;
                     yes = second.yes;
+                    if (second.note) clickNote = second.note;
                 }
             }
 
@@ -2573,10 +2889,10 @@
             const at3 = currentTemplateRows();
             const site = patientSiteSafe();
             const saveReport = formatSaveReport(watcher.writes());
+            const targetCourse = highestCourseNumber(setRows);
             const savedEntries = replayResult && replayResult.entries && replayResult.entries.length
                 ? replayResult.entries
-                : await readSavedEntries(watcher.writes().concat(watcher.gets()), watcher.fetchSaved);
-            const targetCourse = highestCourseNumber(setRows);
+                : await readSavedEntries(watcher.writes().concat(watcher.gets()), watcher.fetchSaved, targetCourse);
             const verdict = savedVerdict(savedEntries, targetCourse, templateIntent(templateName).site);
             const savedRead = await readSavedTemplate(watcher.gets(), watcher.fetchSaved);
             const resourceReport = formatResourceReport(resourceWatch.stop());
@@ -2602,11 +2918,11 @@
                     ? templateStillOakWarning(site)
                     : templateMismatchWarning(shown) + ' It was not saved.');
 
-                warn(prefix + ' ' + diagnostic + (directNote ? ' ' + directNote + '.' : '') + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
+                warn(prefix + ' ' + diagnostic + (directNote ? ' ' + directNote + '.' : '') + (clickNote ? ' ' + clickNote : '') + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
                 return false;
             }
 
-            warn((lead || TEMPLATE_NOT_CONFIRMED_WARNING) + ' ' + diagnostic + (directNote ? ' ' + directNote + '.' : '') + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
+            warn((lead || TEMPLATE_NOT_CONFIRMED_WARNING) + ' ' + diagnostic + (directNote ? ' ' + directNote + '.' : '') + (clickNote ? ' ' + clickNote : '') + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
             return applied && yes && watcher.writes().length > 0;
         } catch (err) {
             let name = 'error';
@@ -2621,6 +2937,7 @@
             return false;
         } finally {
             scriptTemplatePost = false;
+            blockOakSave = false;
             if (watcher && watcher.restore) watcher.restore();
         }
     }

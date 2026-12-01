@@ -26,8 +26,8 @@ function fn(name) {
 const ROS = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const OAK = '11111111-2222-4333-8444-555555555555';
 
-ok('@version 3.72', /@version\s+3\.72\b/.test(src));
-ok('no leftover 3.71', !/\b3\.71\b/.test(src));
+ok('@version 3.73', /@version\s+3\.73\b/.test(src));
+ok('no leftover 3.72', !/\b3\.72\b/.test(src));
 ok('Q posts planSer and templateId', src.includes('planSer:') && src.includes('templateId:') && src.includes("credentials: 'include'"));
 ok('a non-2xx direct post falls back to the click path', /status < 200 \|\| status >= 300/.test(src) && src.includes('fallback: true'));
 
@@ -64,11 +64,11 @@ const shown = helpers.formatPlanAssignments(JSON.stringify([
     { planSer: 1, templateId: ROS, patientName: 'Should Not Appear' },
     { planSer: 2, templateId: OAK }
 ]));
-ok('a save lists planSer and the template name', shown === '[planSer 1 -> ROS_Standard, planSer 2 -> OAK_standard]');
-ok('the note does not print the template uuid or the patient string', shown.indexOf(ROS) < 0 && shown.indexOf(OAK) < 0 && shown.indexOf('Should') < 0);
+ok('a save lists the row and the template name', shown === '[#1 ROS_Standard, #2 OAK_standard]');
+ok('the note does not print the template uuid or the patient string', shown.indexOf(ROS) < 0 && shown.indexOf(OAK) < 0 && shown.indexOf('Should') < 0 && shown.indexOf('planSer 1') < 0);
 ok('an unknown template id is uuid?', helpers.formatPlanAssignments(JSON.stringify([
     { planSer: 9, templateId: '99999999-8888-4777-8666-555555555555' }
-])) === '[planSer 9 -> uuid?]');
+])) === '[#1 uuid?]');
 
 const select = {
     options: [
