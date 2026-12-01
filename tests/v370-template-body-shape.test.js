@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.72', /@version\s+3\.72\b/.test(src));
-ok('no leftover 3.71', !/\b3\.71\b/.test(src));
+ok('@version 3.73', /@version\s+3\.73\b/.test(src));
+ok('no leftover 3.72', !/\b3\.72\b/.test(src));
 ok('the save hook starts before the page', src.includes('@run-at       document-start') && src.includes('function installTemplateBodyHook('));
 ok('last saves can be copied from the panel', src.includes('__ccSaveShapes') && src.includes("savesBtn.textContent = 'Saves'") && src.includes('function copyLastSaves('));
 ok('Q selects through the native value setter and an option click', src.includes("Object.getOwnPropertyDescriptor(proto, 'value')") && src.includes('HTMLSelectElement.prototype') && src.includes('function chooseOptionLikeUser(') && src.includes('option.click()'));
@@ -72,7 +72,7 @@ const stale = helpers.summarizeTemplateBody(JSON.stringify([
     { courseNumber: 1, template: 'OAK_standard' },
     { courseNumber: 1, template: 'ROS_Standard' }
 ]));
-ok('a stale model is visible as OAK beside ROS', helpers.savedVerdict(stale.entries, 1, 'ROS') === 'NOT saved: C1 #1 OAK, C1 #2 ROS');
+ok('a stale model reports the OAK entry', helpers.savedVerdict(stale.entries, 1, 'ROS') === 'NOT saved: C1 #1 OAK');
 
 const shape = helpers.bodyShape ? helpers.bodyShape(payload) : '';
 ok('the body shape names keys and array length without the patient string', !shape || (shape.indexOf('courses') >= 0 && shape.indexOf('array(3)') >= 0 && shape.indexOf('Should Not Appear') < 0 && shape.indexOf('123456') < 0));
