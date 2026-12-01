@@ -12,8 +12,8 @@ function ok(name, cond) {
 
 const WARNING = 'The check template is OAK. Change it to the RCO or ROS template for this course. Review is stopped.';
 
-ok('@version 3.69', /@version\s+3\.69\b/.test(src));
-ok('no leftover 3.68', !/\b3\.68\b/.test(src));
+ok('@version 3.70', /@version\s+3\.70\b/.test(src));
+ok('no leftover 3.69', !/\b3\.69\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 ok('unknown-site OAK warning still names RCO or ROS and has no patient details', src.includes(WARNING) && !/\d/.test(WARNING) && !/patient|mrn/i.test(WARNING));
 

@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.69', /@version\s+3\.69\b/.test(src));
-ok('no leftover 3.68', !/\b3\.68\b/.test(src));
+ok('@version 3.70', /@version\s+3\.70\b/.test(src));
+ok('no leftover 3.69', !/\b3\.69\b/.test(src));
 ok('Q on Roseville asks for ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
 ok('the first template write does not assign select.value', (() => {
@@ -88,6 +88,13 @@ const helpers = new Function(
     + "function waitForSaveIdle() { return Promise.resolve(); }\n"
     + "function waitForYesDialogToClose() { return Promise.resolve(true); }\n"
     + "function readSavedTemplate() { return Promise.resolve(S.savedToken || ''); }\n"
+    + "function readSavedEntries() { return Promise.resolve(S.savedEntries || []); }\n"
+    + "function savedVerdict() { return S.verdict || ''; }\n"
+    + "function formatPostCompare() { return S.postCompare || ''; }\n"
+    + "function scriptPostIsStale() { return false; }\n"
+    + "function highestCourseNumber() { return null; }\n"
+    + "function controlModelStale() { return false; }\n"
+    + "function chooseOptionLikeUser(select, index) { return writeTemplateOption(select, index); }\n"
     + "function watchPageResources() { return { seen(){ return S.resources || []; }, stop(){ return S.resources || []; } }; }\n"
     + "function hookScopeName() { return 'sandbox'; }\n"
     + "function describeControl(el) { return el ? 'stub' : 'none'; }\n"
