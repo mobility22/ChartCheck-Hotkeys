@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.74', /@version\s+3\.74\b/.test(src));
-ok('no leftover 3.73', !/\b3\.73\b/.test(src));
+ok('@version 3.75', /@version\s+3\.75\b/.test(src));
+ok('no leftover 3.74', !/\b3\.74\b/.test(src));
 ok('the save hook starts before the page', src.includes('@run-at       document-start') && src.includes('function installTemplateBodyHook('));
 ok('last saves can be copied from the panel', src.includes('__ccSaveShapes') && src.includes("savesBtn.textContent = 'Saves'") && src.includes('function copyLastSaves('));
 ok('Q selects through the native value setter and an option click', src.includes("Object.getOwnPropertyDescriptor(proto, 'value')") && src.includes('HTMLSelectElement.prototype') && src.includes('function chooseOptionLikeUser(') && src.includes('option.click()'));

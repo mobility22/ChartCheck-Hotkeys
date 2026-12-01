@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.74', /@version\s+3\.74\b/.test(src));
-ok('no leftover 3.73', !/\b3\.73\b/.test(src));
+ok('@version 3.75', /@version\s+3\.75\b/.test(src));
+ok('no leftover 3.74', !/\b3\.74\b/.test(src));
 ok('Q on Roseville asks for ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
 ok('the first template write does not assign select.value', (() => {
@@ -104,6 +104,11 @@ const helpers = new Function(
     + "function clickRecord() { return { apply: null, yes: null }; }\n"
     + "function findElementByText() { return null; }\n"
     + "function templateFamilyShort(value) { const text = String(value || ''); if (/^OAK/i.test(text)) return 'OAK'; if (/^ROS/i.test(text)) return 'ROS'; if (/^RCO/i.test(text)) return 'RCO'; return ''; }\n"
+    + "function orderedCurrentRows() { const assessment = readCurrentCourseAssessment(); return ((assessment && assessment.current) || []).filter(item => item && item.select); }\n"
+    + "function clickExactTemplateOption(select, templateName) { const options = Array.from(select.options || []); const index = options.findIndex(option => String(option.text) === templateName); if (index < 0) return false; if (typeof options[index].click === 'function') options[index].click(); return selectedTemplateText(select) === templateName; }\n"
+    + "function templateRowRegistered(select, templateName) { if (S.stale === true) return false; return selectedTemplateText(select) === templateName; }\n"
+    + "function markSaveHighlight() { S.marked = (S.marked || 0) + 1; }\n"
+    + "function clearSaveHighlight() {}\n"
     + "function startSaveHighlight() { S.highlight = (S.highlight || 0) + 1; }\n"
     + "let highlightCourseNumber = null;\n"
     + "let highlightIntentFamily = '';\n"
@@ -130,6 +135,10 @@ function makeSelect(texts, selected) {
     });
     options.forEach((option, index) => {
         option.selected = index === selected;
+        option.click = function () {
+            options.forEach((item, itemIndex) => { item.selected = itemIndex === index; });
+            select.selectedIndex = index;
+        };
     });
     return select;
 }
@@ -183,7 +192,7 @@ function state(extra) {
     });
     helpers.setState(oakState);
     const oakResult = await helpers.applyClickedTemplate('ROS_Standard');
-    ok('a row that stays OAK is left for a manual pick', oakResult === false && oakState.note.indexOf('Row C1 #2 still OAK, pick it by hand') > 0 && oakState.note.indexOf('Highlighted Apply.') > 0 && oakState.applyTries === 0 && oakState.yesTries === 0 && oakState.note.indexOf('RCO') < 0);
+    ok('a row that stays OAK is left for a manual pick', oakResult === false && oakState.note.indexOf('Pick C1 #2 by hand') > 0 && oakState.note.indexOf('Highlighted Apply.') > 0 && oakState.marked > 0 && oakState.applyTries === 0 && oakState.yesTries === 0 && oakState.note.indexOf('RCO') < 0);
 
     const rancho = makeSelect(['OAK_standard', 'RCO_Standard'], 0);
     const ranchoState = state({

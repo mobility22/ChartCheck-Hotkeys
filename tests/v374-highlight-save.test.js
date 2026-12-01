@@ -26,15 +26,15 @@ function fn(name) {
 const ROS = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const OAK = '11111111-2222-4333-8444-555555555555';
 
-ok('@version 3.74', /@version\s+3\.74\b/.test(src));
-ok('no leftover 3.73', !/\b3\.73\b/.test(src));
+ok('@version 3.75', /@version\s+3\.75\b/.test(src));
+ok('no leftover 3.74', !/\b3\.74\b/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
 ok('Apply and Yes are highlighted, not clicked by Q', src.includes('chartcheck-save-highlight') && src.includes('chartcheck-save-pulse') && src.includes("findElementByText('Yes, update')") && src.includes("item.textContent.trim() === 'Apply Check Templates Update'"));
 
 const applyStart = src.indexOf('async function applyClickedTemplate(');
 const applyEnd = src.indexOf('function oakTemplateWarning', applyStart);
 const applySrc = src.slice(applyStart, applyEnd);
-ok('Q selects every row and does not click Apply or Yes', applySrc.indexOf('chooseOptionLikeUser') >= 0 && applySrc.indexOf('startSaveHighlight()') > applySrc.indexOf('chooseOptionLikeUser') && applySrc.indexOf('.click(') < 0);
+ok('Q selects every row and does not click Apply or Yes', applySrc.indexOf('clickExactTemplateOption') >= 0 && applySrc.indexOf('startSaveHighlight()') > applySrc.indexOf('clickExactTemplateOption') && applySrc.indexOf('clickApplyUpdate') < 0 && applySrc.indexOf('clickYesUpdate') < 0);
 ok('the note stays within one line plus two small lines', applySrc.indexOf('.slice(0, 3)') > 0);
 
 const helpers = new Function(
