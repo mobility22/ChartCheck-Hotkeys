@@ -26,8 +26,8 @@ function fn(name) {
 const OAK = 'The check template is OAK. Change it to the RCO template for this course. Review is stopped.';
 const WRONG = 'The check template does not match this site. Change it to the RCO template. Review is stopped.';
 
-ok('@version 3.66', /@version\s+3\.66\b/.test(src));
-ok('no leftover 3.65', !/\b3\.65\b/.test(src));
+ok('@version 3.67', /@version\s+3\.67\b/.test(src));
+ok('no leftover 3.66', !/\b3\.66\b/.test(src));
 ok('wrong-site warning is present', src.includes(WRONG));
 ok('OAK detection is not limited to the OAK_ prefix', !/function isOakTemplateDefault\([\s\S]*?return \/\^OAK_\/i\.test/.test(src));
 
@@ -63,6 +63,7 @@ const helpers = new Function(
     + fn('templateChoiceWarning')
     + fn('templateMismatchWarning')
     + fn('selectedTemplateText')
+    + fn('fireSelectEvent')
     + fn('writeTemplateOption')
     + fn('selectExactTemplateOption')
     + fn('textsMatchIntent')
