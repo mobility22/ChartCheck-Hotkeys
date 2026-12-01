@@ -23,14 +23,15 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.75', /@version\s+3\.75\b/.test(src));
-ok('no leftover 3.74', !/\b3\.74\b/.test(src));
+ok('@version 3.76', /@version\s+3\.76\b/.test(src));
+ok('no leftover 3.75', !/\b3\.75\b/.test(src));
 ok('Q on Roseville asks for ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
-ok('the first template write does not assign select.value', (() => {
-    const start = src.indexOf('function writeTemplateOption(');
-    const end = src.indexOf('function optionValueIsUnique(');
-    return start >= 0 && end > start && !/select\.value\s*=/.test(src.slice(start, end));
+ok('Q does not write a template dropdown', (() => {
+    const start = src.indexOf('async function applyClickedTemplate(');
+    const end = src.indexOf('function oakTemplateWarning', start);
+    const body = src.slice(start, end);
+    return !/select\.value\s*=/.test(body) && !/selectedIndex\s*=/.test(body) && !/\.click\(/.test(body);
 })());
 ok('a matching dropdown is not treated as a saved record', src.includes('Template shown but not confirmed saved.'));
 
@@ -58,9 +59,10 @@ const helpers = new Function(
     + fn('optionMatchesIntent')
     + fn('findTemplateOption')
     + fn('selectedTemplateText')
-    + fn('fireSelectEvent')
-    + fn('writeTemplateOption')
     + fn('textsMatchIntent')
+    + fn('rowNeedsTemplate')
+    + fn('rowsNeedingTemplate')
+    + fn('guidePickNote')
     + fn('isOakTemplateDefault')
     + fn('readingsIncludeOak')
     + fn('templateStillOakWarning')
@@ -78,8 +80,6 @@ const helpers = new Function(
     + fn('hookScopeName')
     + fn('describeControl')
     + fn('clickRecord')
-    + fn('optionValueIsUnique')
-    + fn('writeTemplateOptionRobust')
     + fn('applyClickedTemplate')
     + "\nfunction currentTemplateRows() { return S.reads.length ? S.reads.shift() : []; }\n"
     + "function clickApplyUpdate() { S.applyTries++; return Promise.resolve(S.apply === true); }\n"
@@ -94,7 +94,6 @@ const helpers = new Function(
     + "function scriptPostIsStale() { return false; }\n"
     + "function highestCourseNumber() { return null; }\n"
     + "function controlModelStale() { return S.stale === true; }\n"
-    + "function chooseOptionLikeUser(select, index) { return writeTemplateOption(select, index); }\n"
     + "function loadTemplateSkeleton() { return null; }\n"
     + "function replayLearnedSave() { return Promise.resolve(null); }\n"
     + "function postCurrentCourseTemplates() { return Promise.resolve(null); }\n"
@@ -105,14 +104,14 @@ const helpers = new Function(
     + "function findElementByText() { return null; }\n"
     + "function templateFamilyShort(value) { const text = String(value || ''); if (/^OAK/i.test(text)) return 'OAK'; if (/^ROS/i.test(text)) return 'ROS'; if (/^RCO/i.test(text)) return 'RCO'; return ''; }\n"
     + "function orderedCurrentRows() { const assessment = readCurrentCourseAssessment(); return ((assessment && assessment.current) || []).filter(item => item && item.select); }\n"
-    + "function clickExactTemplateOption(select, templateName) { const options = Array.from(select.options || []); const index = options.findIndex(option => String(option.text) === templateName); if (index < 0) return false; if (typeof options[index].click === 'function') options[index].click(); return selectedTemplateText(select) === templateName; }\n"
-    + "function templateRowRegistered(select, templateName) { if (S.stale === true) return false; return selectedTemplateText(select) === templateName; }\n"
     + "function markSaveHighlight() { S.marked = (S.marked || 0) + 1; }\n"
     + "function clearSaveHighlight() {}\n"
     + "function startSaveHighlight() { S.highlight = (S.highlight || 0) + 1; }\n"
     + "let highlightCourseNumber = null;\n"
     + "let highlightIntentFamily = '';\n"
-    + "\nreturn { applyClickedTemplate, writeTemplateOption, writeTemplateOptionRobust, selectedTemplateText, setState(state) { S = state; } };"
+    + "let guideTemplateName = '';\n"
+    + "let guideNoteText = '';\n"
+    + "\nreturn { applyClickedTemplate, selectedTemplateText, setState(state) { S = state; } };"
 )();
 
 ok('roseville save helpers extract', typeof helpers.applyClickedTemplate === 'function');
@@ -144,7 +143,7 @@ function makeSelect(texts, selected) {
 }
 
 const rose = makeSelect(['OAK_standard', 'ROS_Standard'], 0);
-ok('Roseville Q sets ROS_Standard and fires input and change', helpers.writeTemplateOption(rose, 1) === 'ROS_Standard' && rose.selectedIndex === 1 && rose.valueWrites === 0 && rose.events.indexOf('input') >= 0 && rose.events.indexOf('change') > rose.events.indexOf('input'));
+ok('a displayed ROS row does not need another pick', helpers.selectedTemplateText(rose) === 'OAK_standard' && rose.valueWrites === 0);
 
 function reading(text) {
     return [{ text: text, course: 'C2- New' }];
@@ -178,21 +177,22 @@ function state(extra) {
     });
     helpers.setState(shownState);
     const shownResult = await helpers.applyClickedTemplate('ROS_Standard');
-    ok('Roseville Q selects ROS, highlights Apply, and does not click it', shownResult === true && shownState.note.indexOf('Highlighted Apply. C2 #1 ROS') === 0 && shownState.note.indexOf('RCO') < 0 && shownState.applyTries === 0 && shownState.yesTries === 0 && shownState.highlight === 1 && shown.selectedIndex === 1 && shown.valueWrites === 0);
+    ok('Roseville Q names the OAK row and does not change the dropdown', shownResult === false && shownState.note === 'Pick ROS_Standard: C2 #1' && shownState.note.indexOf('RCO') < 0 && shownState.applyTries === 0 && shownState.yesTries === 0 && shownState.highlight === 1 && shownState.marked === 1 && shown.selectedIndex === 0 && shown.valueWrites === 0);
 
+    const first = makeSelect(['OAK_standard', 'ROS_Standard'], 1);
+    const second = makeSelect(['OAK_standard', 'ROS_Standard'], 0);
     const oakState = state({
         site: 'roseville',
-        stale: true,
         assessment: {
             current: [
-                { select: makeSelect(['OAK_standard', 'ROS_Standard'], 0), courseName: 'C1- New' },
-                { select: makeSelect(['OAK_standard', 'ROS_Standard'], 0), courseName: 'C1- New' }
+                { select: first, courseName: 'C1- New' },
+                { select: second, courseName: 'C1- New' }
             ]
         }
     });
     helpers.setState(oakState);
     const oakResult = await helpers.applyClickedTemplate('ROS_Standard');
-    ok('a row that stays OAK is left for a manual pick', oakResult === false && oakState.note.indexOf('Pick C1 #2 by hand') > 0 && oakState.note.indexOf('Highlighted Apply.') > 0 && oakState.marked > 0 && oakState.applyTries === 0 && oakState.yesTries === 0 && oakState.note.indexOf('RCO') < 0);
+    ok('only the OAK row is named for a manual pick', oakResult === false && oakState.note === 'Pick ROS_Standard: C1 #2' && oakState.marked === 1 && first.selectedIndex === 1 && second.selectedIndex === 0 && oakState.applyTries === 0 && oakState.note.indexOf('RCO') < 0);
 
     const rancho = makeSelect(['OAK_standard', 'RCO_Standard'], 0);
     const ranchoState = state({
@@ -201,16 +201,16 @@ function state(extra) {
     });
     helpers.setState(ranchoState);
     await helpers.applyClickedTemplate('RCO_Standard');
-    ok('Rancho Q highlights RCO and does not mention the ROS template', ranchoState.note.indexOf('Highlighted Apply. C3 #1 RCO') === 0 && ranchoState.note.indexOf('ROS template') < 0 && ranchoState.yesTries === 0 && ranchoState.applyTries === 0);
+    ok('Rancho Q names RCO and does not mention the ROS template', ranchoState.note === 'Pick RCO_Standard: C3 #1' && ranchoState.note.indexOf('ROS template') < 0 && rancho.selectedIndex === 0 && ranchoState.yesTries === 0 && ranchoState.applyTries === 0);
 
-    const saved = makeSelect(['OAK_standard', 'ROS_Standard'], 0);
+    const saved = makeSelect(['OAK_standard', 'ROS_Standard'], 1);
     const savedState = state({
         site: 'roseville',
         assessment: { current: [{ select: saved, courseName: 'C2- New' }] }
     });
     helpers.setState(savedState);
     const savedResult = await helpers.applyClickedTemplate('ROS_Standard');
-    ok('a ready Roseville row is highlighted once and not clicked through', savedResult === true && savedState.note.indexOf('Highlighted Apply. C2 #1 ROS') === 0 && savedState.highlight === 1 && savedState.yesTries === 0 && savedState.applyTries === 0);
+    ok('a row already on the target is not highlighted', savedResult === true && savedState.note === 'Highlighted Apply.' && savedState.highlight === 1 && !savedState.marked && saved.selectedIndex === 1 && savedState.yesTries === 0 && savedState.applyTries === 0);
 
     if (failed) {
         process.exitCode = 1;

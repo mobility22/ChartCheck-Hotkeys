@@ -23,15 +23,15 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.75', /@version\s+3\.75\b/.test(src));
-ok('no leftover 3.74', !/\b3\.74\b/.test(src));
-ok('manual Q clicks each exact option, waits, and does not click Apply', /async function applyClickedTemplate\([\s\S]*?orderedCurrentRows\(\)[\s\S]*?clickExactTemplateOption\([\s\S]*?sleep\(500\)[\s\S]*?startSaveHighlight\(\)/.test(src) && !/async function applyClickedTemplate\([\s\S]*?clickApplyUpdate\(/.test(src) && !/async function applyClickedTemplate\([\s\S]*?clickYesUpdate\(/.test(src));
-ok('manual selection leaves select.value to the retry', (() => {
-    const start = src.indexOf('function writeTemplateOption(');
-    const end = src.indexOf('function optionValueIsUnique(');
-    const robust = src.indexOf('function writeTemplateOptionRobust(');
-    return start >= 0 && end > start && robust > end && !/select\.value\s*=/.test(src.slice(start, end)) && /optionValueIsUnique\(select, index\)/.test(src.slice(robust, robust + 600));
+ok('@version 3.76', /@version\s+3\.76\b/.test(src));
+ok('no leftover 3.75', !/\b3\.75\b/.test(src));
+ok('manual Q highlights rows and does not click Apply', (() => {
+    const start = src.indexOf('async function applyClickedTemplate(');
+    const end = src.indexOf('function oakTemplateWarning', start);
+    const body = src.slice(start, end);
+    return body.indexOf('rowsNeedingTemplate(rows, templateName)') > 0 && body.indexOf('guidePickNote(') > 0 && body.indexOf('startSaveHighlight()') > 0 && body.indexOf('.click(') < 0 && body.indexOf('clickApplyUpdate') < 0;
 })());
+ok('Q does not assign a dropdown value', !/function writeTemplateOption\(/.test(src) && !/function clickExactTemplateOption\(/.test(src));
 
 const helpers = new Function(
     fn('normalizeText')
@@ -43,14 +43,14 @@ const helpers = new Function(
     + fn('templateChoiceWarning')
     + fn('templateMismatchWarning')
     + fn('selectedTemplateText')
-    + fn('fireSelectEvent')
-    + fn('writeTemplateOption')
-    + fn('selectExactTemplateOption')
+    + fn('isOakTemplateDefault')
+    + fn('rowNeedsTemplate')
+    + fn('guidePickNote')
     + fn('textsMatchIntent')
-    + '\nreturn { selectExactTemplateOption, templateChoiceWarning, templateMismatchWarning, textsMatchIntent, selectedTemplateText, findTemplateOption };'
+    + '\nreturn { rowNeedsTemplate, guidePickNote, templateChoiceWarning, templateMismatchWarning, textsMatchIntent, selectedTemplateText, findTemplateOption };'
 )();
 
-ok('read-back helpers extract', typeof helpers.selectExactTemplateOption === 'function');
+ok('read-back helpers extract', typeof helpers.rowNeedsTemplate === 'function' && typeof helpers.guidePickNote === 'function');
 
 function makeSelect(texts, selected, onChange) {
     const options = texts.map(text => ({ text: text, value: '' }));
@@ -70,23 +70,13 @@ function makeSelect(texts, selected, onChange) {
     return select;
 }
 
-const variant = makeSelect(['OAK_standard', 'ROS_Standard', 'RCO_Standard (new)'], 0);
-ok('Shift+Q selects RCO_Standard (new) instead of the first OAK option', helpers.selectExactTemplateOption(variant, 'RCO_Standard') === true && helpers.selectedTemplateText(variant) === 'RCO_Standard (new)' && variant.selectedIndex === 2 && variant.valueWrites === 0);
-
-const spaced = makeSelect(['OAK_standard', 'RCO Standard'], 0);
-ok('RCO Standard with a space matches the RCO Standard button', helpers.selectExactTemplateOption(spaced, 'RCO_Standard') === true && helpers.selectedTemplateText(spaced) === 'RCO Standard');
-
-const srs = makeSelect(['OAK_standard', 'ROS_SBRT/SRS'], 0);
-ok('W matches ROS_SBRT/SRS', helpers.selectExactTemplateOption(srs, 'ROS_SBRT/SRS') === true && srs.selectedIndex === 1);
+ok('an OAK row needs RCO_Standard and a matching RCO row does not', helpers.rowNeedsTemplate('OAK_standard', 'RCO_Standard') === true && helpers.rowNeedsTemplate('RCO_Standard (new)', 'RCO_Standard') === false && helpers.rowNeedsTemplate('RCO Standard', 'RCO_Standard') === false);
+ok('the pick note names the template and the rows', helpers.guidePickNote('ROS_Standard', ['C1 #1', 'C1 #2']) === 'Pick ROS_Standard: C1 #1, C1 #2');
+ok('W still needs a row that is not the SBRT template', helpers.rowNeedsTemplate('ROS_Standard', 'ROS_SBRT/SRS') === true && helpers.rowNeedsTemplate('ROS_SBRT/SRS', 'ROS_SBRT/SRS') === false);
 
 const none = makeSelect(['OAK_standard', 'ROS_Standard'], 0);
-ok('Shift+Q with no RCO option changes nothing', helpers.selectExactTemplateOption(none, 'RCO_Standard') === false && none.selectedIndex === 0 && helpers.selectedTemplateText(none) === 'OAK_standard');
 ok('the warning lists template option names and nothing else', helpers.templateChoiceWarning([none]) === 'No matching template option. Nothing was changed. Choices: OAK_standard, ROS_Standard');
-
-const reset = makeSelect(['OAK_standard', 'RCO_Standard'], 0, function (select) {
-    select.selectedIndex = 0;
-});
-ok('a page reset to OAK after change is not treated as success', helpers.selectExactTemplateOption(reset, 'RCO_Standard') === false && helpers.selectedTemplateText(reset) === 'OAK_standard');
+ok('a row still showing OAK still needs the template', helpers.rowNeedsTemplate('OAK_standard', 'RCO_Standard') === true);
 ok('OAK is not an acceptable read-back for RCO Standard', helpers.textsMatchIntent(['OAK_standard'], 'RCO_Standard') === false);
 ok('the mismatch warning names the OAK template', helpers.templateMismatchWarning('OAK_standard') === 'The check template is OAK_standard, not the chosen template.');
 ok('a settled RCO option passes the read-back', helpers.textsMatchIntent(['RCO_Standard (new)'], 'RCO_Standard') === true);

@@ -26,16 +26,16 @@ function fn(name) {
 const ROS = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const OAK = '11111111-2222-4333-8444-555555555555';
 
-ok('@version 3.75', /@version\s+3\.75\b/.test(src));
-ok('no leftover 3.74', !/\b3\.74\b/.test(src));
+ok('@version 3.76', /@version\s+3\.76\b/.test(src));
+ok('no leftover 3.75', !/\b3\.75\b/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
-ok('Q highlights the save buttons instead of posting', src.includes('function startSaveHighlight(') && src.includes('Pick ') && src.includes('by hand'));
+ok('Q highlights the save buttons instead of posting', src.includes('function startSaveHighlight(') && src.includes("Pick ' + templateName + ': '"));
 
 const applyStart = src.indexOf('async function applyClickedTemplate(');
 const applyEnd = src.indexOf('function oakTemplateWarning', applyStart);
 const applySrc = applyStart >= 0 && applyEnd > applyStart ? src.slice(applyStart, applyEnd) : '';
-ok('each current-course row is clicked and Apply is not clicked', applySrc.indexOf('clickExactTemplateOption') >= 0 && applySrc.indexOf('sleep(500)') > applySrc.indexOf('clickExactTemplateOption') && applySrc.indexOf('startSaveHighlight') > 0 && applySrc.indexOf('clickApplyUpdate') < 0 && applySrc.indexOf('clickYesUpdate') < 0);
-ok('a row that stays OAK is left for the user', applySrc.indexOf('Pick ') > 0 && applySrc.indexOf('by hand') > 0);
+ok('each current-course row is only highlighted', applySrc.indexOf('rowsNeedingTemplate') >= 0 && applySrc.indexOf('startSaveHighlight') > 0 && applySrc.indexOf('.click(') < 0 && applySrc.indexOf('clickApplyUpdate') < 0 && applySrc.indexOf('clickYesUpdate') < 0);
+ok('a row that stays OAK is named for a manual pick', src.includes("Pick ' + templateName + ': '"));
 
 const helpers = new Function(
     "let lastCheckTemplatesUrl = '';\n"

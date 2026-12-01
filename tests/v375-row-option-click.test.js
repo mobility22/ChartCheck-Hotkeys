@@ -26,82 +26,30 @@ function fn(name) {
 const ROS = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const OAK = '11111111-2222-4333-8444-555555555555';
 
-ok('@version 3.75', /@version\s+3\.75\b/.test(src));
-ok('no leftover 3.74', !/\b3\.74\b/.test(src));
+ok('@version 3.76', /@version\s+3\.76\b/.test(src));
+ok('no leftover 3.75', !/\b3\.75\b/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
-ok('each row waits half a second and can be retried twice', /for \(let pass = 0; pass < 3/.test(src) && src.includes('sleep(500)'));
-
-const clickSrc = fn('clickExactTemplateOption');
-ok('the row click does not assign select.value', clickSrc.indexOf('option.click()') > 0 && !/select\.value\s*=/.test(clickSrc));
+ok('Q does not write dropdowns', !/function clickExactTemplateOption\(/.test(src) && !/function writeTemplateOption\(/.test(src));
 
 const helpers = new Function(
-    "let S = { button: null, stale: false, marked: false };\n"
-    + fn('normalizeText')
+    fn('normalizeText')
     + fn('templateIntent')
     + fn('isOakTemplateDefault')
     + fn('optionMatchesIntent')
-    + fn('selectedTemplateText')
-    + fn('exactOptionIndex')
-    + fn('clickExactTemplateOption')
-    + fn('templateRowRegistered')
+    + fn('rowNeedsTemplate')
+    + fn('guidePickNote')
     + fn('knownTemplateName')
     + fn('templateFamilyShort')
     + fn('isUuid')
     + fn('templateNameForId')
     + fn('learnIdsFromSelect')
     + fn('sentTemplateLine')
-    + "function findApplyUpdateButton() { return S.button; }\n"
-    + "function controlModelStale() { return S.stale === true; }\n"
-    + "function rowLooksChanged() { return S.marked === true; }\n"
-    + "\nreturn { clickExactTemplateOption, templateRowRegistered, sentTemplateLine, learnIdsFromSelect, setState(state) { S = state; } };"
+    + "\nreturn { rowNeedsTemplate, guidePickNote, sentTemplateLine, learnIdsFromSelect };"
 )();
 
-ok('row helpers extract', typeof helpers.clickExactTemplateOption === 'function' && typeof helpers.sentTemplateLine === 'function');
-
-function makeSelect(texts, selected) {
-    const options = texts.map(text => ({ text: text, value: '', selected: false, clicks: 0 }));
-    const select = {
-        options: options,
-        selectedIndex: selected,
-        valueWrites: 0,
-        events: [],
-        dispatchEvent(event) {
-            select.events.push(event && event.type);
-            return true;
-        }
-    };
-    Object.defineProperty(select, 'value', {
-        get() { return ''; },
-        set() { select.valueWrites++; }
-    });
-    options.forEach((option, index) => {
-        option.selected = index === selected;
-        option.click = function () {
-            option.clicks++;
-            options.forEach((item, itemIndex) => { item.selected = itemIndex === index; });
-            select.selectedIndex = index;
-        };
-    });
-    return select;
-}
-
-const clicked = makeSelect(['OAK_Standard', 'ROS_Standard'], 0);
-ok('a plain option click selects that row', helpers.clickExactTemplateOption(clicked, 'ROS_Standard') === true && clicked.options[1].clicks === 1 && clicked.selectedIndex === 1 && clicked.valueWrites === 0 && clicked.events.length === 0);
-
-const quiet = makeSelect(['OAK_Standard', 'ROS_Standard'], 0);
-quiet.options[1].click = function () { quiet.options[1].clicks++; };
-ok('a click that does not move the row uses the 3.60 selectedIndex fallback', helpers.clickExactTemplateOption(quiet, 'ROS_Standard') === true && quiet.options[1].clicks === 1 && quiet.selectedIndex === 1 && quiet.valueWrites === 0 && quiet.events.indexOf('change') >= 0 && quiet.events.indexOf('input') < 0);
-
-helpers.setState({ button: { disabled: true }, stale: false, marked: false });
-const shown = makeSelect(['OAK_Standard', 'ROS_Standard'], 1);
-ok('a disabled Apply button means the row did not register', helpers.templateRowRegistered(shown, 'ROS_Standard') === false);
-helpers.setState({ button: { disabled: false }, stale: false, marked: false });
-ok('an enabled Apply button confirms the displayed row', helpers.templateRowRegistered(shown, 'ROS_Standard') === true);
-helpers.setState({ button: { disabled: false }, stale: true, marked: false });
-ok('a stale page model is not treated as registered', helpers.templateRowRegistered(shown, 'ROS_Standard') === false);
-const oakShown = makeSelect(['OAK_Standard', 'ROS_Standard'], 0);
-helpers.setState({ button: null, stale: false, marked: false });
-ok('a row that still shows OAK is not registered', helpers.templateRowRegistered(oakShown, 'ROS_Standard') === false);
+ok('row helpers extract', typeof helpers.rowNeedsTemplate === 'function' && typeof helpers.sentTemplateLine === 'function');
+ok('an OAK row needs the target and a matching row does not', helpers.rowNeedsTemplate('OAK_Standard', 'ROS_Standard') === true && helpers.rowNeedsTemplate('ROS_standard', 'ROS_Standard') === false);
+ok('the note names only the rows to pick', helpers.guidePickNote('ROS_Standard', ['C1 #1', 'C1 #2']) === 'Pick ROS_Standard: C1 #1, C1 #2' && helpers.guidePickNote('ROS_Standard', []) === 'Highlighted Apply.');
 
 helpers.learnIdsFromSelect({
     options: [
