@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.68', /@version\s+3\.68\b/.test(src));
-ok('no leftover 3.67', !/\b3\.67\b/.test(src));
+ok('@version 3.69', /@version\s+3\.69\b/.test(src));
+ok('no leftover 3.68', !/\b3\.68\b/.test(src));
 ok('Q on Roseville asks for ROS_Standard', /function applyRosStandard\(\) \{\s*applyClickedTemplate\('ROS_Standard'\);/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
 ok('the first template write does not assign select.value', (() => {
@@ -74,6 +74,10 @@ const helpers = new Function(
     + fn('templateSaveDiagnostic')
     + fn('safeRequestPath')
     + fn('formatSaveReport')
+    + fn('formatResourceReport')
+    + fn('hookScopeName')
+    + fn('describeControl')
+    + fn('clickRecord')
     + fn('optionValueIsUnique')
     + fn('writeTemplateOptionRobust')
     + fn('applyClickedTemplate')
@@ -84,6 +88,11 @@ const helpers = new Function(
     + "function waitForSaveIdle() { return Promise.resolve(); }\n"
     + "function waitForYesDialogToClose() { return Promise.resolve(true); }\n"
     + "function readSavedTemplate() { return Promise.resolve(S.savedToken || ''); }\n"
+    + "function watchPageResources() { return { seen(){ return S.resources || []; }, stop(){ return S.resources || []; } }; }\n"
+    + "function hookScopeName() { return 'sandbox'; }\n"
+    + "function describeControl(el) { return el ? 'stub' : 'none'; }\n"
+    + "function clickRecord() { return { apply: null, yes: null }; }\n"
+    + "function findElementByText() { return null; }\n"
     + "\nreturn { applyClickedTemplate, writeTemplateOption, writeTemplateOptionRobust, selectedTemplateText, setState(state) { S = state; } };"
 )();
 
