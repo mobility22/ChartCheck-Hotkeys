@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.70
+// @version      3.71
 // @match        https://10.231.132.118/*
+// @run-at       document-start
 // @grant        GM_info
 // @grant        GM_setClipboard
 // @grant        GM_getValue
@@ -268,6 +269,22 @@
         });
 
         ranchoLine.appendChild(resetBtn);
+
+        const savesBtn = document.createElement('button');
+        savesBtn.type = 'button';
+        savesBtn.className = 'chartcheck-count-reset';
+        savesBtn.textContent = 'Saves';
+        savesBtn.title = 'Copy last saves';
+        savesBtn.setAttribute('aria-label', 'Copy last saves');
+        savesBtn.addEventListener('mousedown', (event) => {
+            event.stopPropagation();
+        });
+        savesBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            copyLastSaves();
+        });
+        ranchoLine.appendChild(savesBtn);
         status.appendChild(ranchoLine);
 
         const reviewNote = document.createElement('div');
@@ -279,6 +296,7 @@
         roseville: 'chartcheck.rosevilleReviewCount',
         rancho: 'chartcheck.ranchoReviewCount'
     };
+    const TEMPLATE_SKELETON_KEY = 'chartcheck.templateSkeleton';
 
     function readStoredCount(key) {
         if (typeof GM_getValue !== 'function') return 0;
@@ -1311,15 +1329,267 @@
     const templatePostLog = { manual: null, script: null };
     let scriptTemplatePost = false;
 
-    function noteTemplatePost(method, url, body) {
+    function noteTemplatePost(method, url, body, status) {
         try {
-            if (String(method || 'GET').toUpperCase() === 'GET') return;
-            if (safeRequestPath(url).indexOf('check-templates') < 0) return;
+            const upper = String(method || 'GET').toUpperCase();
+            const path = safeRequestPath(url);
 
-            const summary = summarizeTemplateBody(bodyToText(body));
+            if (upper === 'GET') {
+                if (path.indexOf('check-templates') >= 0) lastCheckTemplatesUrl = String(url || '');
+                return;
+            }
+            if (path.indexOf('check-templates') < 0 && path.indexOf('/weekly-check/api/') < 0) return;
 
-            templatePostLog[scriptTemplatePost ? 'script' : 'manual'] = summary;
+            const text = bodyToText(body);
+            const summary = summarizeTemplateBody(text);
+            const shape = bodyShape(text);
+            const source = scriptTemplatePost ? 'script' : 'manual';
+
+            templatePostLog[source] = summary;
+            if (source === 'manual') learnTemplateSkeleton(text);
+            if (path.indexOf('check-templates') >= 0) lastCheckTemplatesUrl = String(url || '');
+
+            const line = (source === 'manual' ? 'Manual save POST: ' : 'Script save POST: ')
+                + upper + ' ' + path + ' ' + (Number(status) || 0)
+                + ' templates: ' + formatTemplateCounts(summary.entries)
+                + ' shape: ' + shape;
+
+            publishSaveShape(line);
         } catch (err) {}
+    }
+
+    function bodyShape(text) {
+        let data = null;
+
+        try {
+            data = JSON.parse(String(text || ''));
+        } catch (err) {
+            data = null;
+        }
+
+        if (data == null) return 'none';
+
+        return trimShape(valueShape(data, 0));
+    }
+
+    function valueShape(value, depth) {
+        if (value == null) return 'null';
+        if (typeof value === 'number') return 'number';
+        if (typeof value === 'boolean') return 'boolean';
+        if (typeof value === 'string') {
+            const name = knownTemplateName(value);
+
+            return name || ('string(' + value.length + ')');
+        }
+        if (Array.isArray(value)) {
+            if (!value.length) return 'array(0)';
+
+            return 'array(' + value.length + ') ' + valueShape(value[0], depth + 1);
+        }
+        if (typeof value === 'object') {
+            if (depth > 3) return 'object';
+
+            const keys = Object.keys(value).filter(key => /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(key)).slice(0, 8);
+
+            return '{' + keys.map(key => key + ': ' + valueShape(value[key], depth + 1)).join(', ') + '}';
+        }
+
+        return 'other';
+    }
+
+    function trimShape(text) {
+        const value = String(text || '');
+
+        return value.length > 280 ? value.slice(0, 280) : value;
+    }
+
+    const saveShapes = [];
+    let lastCheckTemplatesUrl = '';
+    const csrfHeaders = {};
+
+    function publishSaveShape(line) {
+        const safe = String(line || '');
+
+        saveShapes.push(safe);
+        while (saveShapes.length > 5) saveShapes.shift();
+
+        try {
+            if (typeof unsafeWindow !== 'undefined' && unsafeWindow) unsafeWindow.__ccSaveShapes = saveShapes.slice();
+        } catch (err) {}
+        try {
+            if (typeof window !== 'undefined') window.__ccSaveShapes = saveShapes.slice();
+        } catch (err) {}
+
+        setReviewNote(safe, '');
+    }
+
+    function copyLastSaves() {
+        const text = saveShapes.length ? saveShapes.join('\n') : 'No saves captured.';
+        let copied = false;
+
+        try {
+            if (typeof GM_setClipboard === 'function') {
+                GM_setClipboard(text);
+                copied = true;
+            }
+        } catch (err) {
+            copied = false;
+        }
+
+        setReviewNote(copied ? 'Copied last saves.' : 'Could not copy last saves.', '');
+    }
+
+    function rememberCsrfHeader(name, value) {
+        const header = String(name || '');
+
+        if (!/csrf|xsrf|requestverificationtoken/i.test(header)) return;
+        if (typeof value !== 'string' || !value) return;
+
+        csrfHeaders[header] = value;
+    }
+
+    function learnTemplateSkeleton(text) {
+        let data = null;
+
+        try {
+            data = JSON.parse(String(text || ''));
+        } catch (err) {
+            data = null;
+        }
+
+        if (!data || typeof data !== 'object') return;
+
+        const keys = {};
+        let courseKey = '';
+
+        function walk(node, depth) {
+            if (!node || typeof node !== 'object' || depth > 8) return;
+            if (Array.isArray(node)) {
+                node.forEach(item => walk(item, depth + 1));
+                return;
+            }
+
+            Object.keys(node).forEach(key => {
+                const value = node[key];
+
+                if (/^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(key) && /course/i.test(key)) courseKey = key;
+                if (typeof value === 'string' && knownTemplateName(value) && /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(key)) {
+                    keys[key] = true;
+                } else if (value && typeof value === 'object') {
+                    walk(value, depth + 1);
+                }
+            });
+        }
+
+        walk(data, 0);
+
+        const templateKeys = Object.keys(keys).slice(0, 8);
+
+        if (!templateKeys.length || typeof GM_setValue !== 'function') return;
+
+        GM_setValue(TEMPLATE_SKELETON_KEY, JSON.stringify({
+            templateKeys: templateKeys,
+            courseKey: courseKey
+        }));
+    }
+
+    function loadTemplateSkeleton() {
+        if (typeof GM_getValue !== 'function') return null;
+
+        let parsed = null;
+
+        try {
+            parsed = JSON.parse(GM_getValue(TEMPLATE_SKELETON_KEY, '') || '');
+        } catch (err) {
+            parsed = null;
+        }
+
+        if (!parsed || !parsed.templateKeys || !parsed.templateKeys.length) return null;
+
+        return parsed;
+    }
+
+    function replaceTemplatesForCourse(node, templateName, courseNumber, templateKeys, inherited, depth) {
+        if (!node || typeof node !== 'object' || depth > 8) return 0;
+
+        if (Array.isArray(node)) {
+            return node.reduce((count, item) => (
+                count + replaceTemplatesForCourse(item, templateName, courseNumber, templateKeys, inherited, depth + 1)
+            ), 0);
+        }
+
+        let serial = inherited;
+
+        Object.keys(node).forEach(key => {
+            if (!/course/i.test(key)) return;
+
+            const value = node[key];
+
+            if (typeof value === 'number' && value > 0 && value < 100) serial = value;
+            else if (typeof value === 'string') {
+                const parsed = courseSerial(value);
+
+                if (parsed != null) serial = parsed;
+            }
+        });
+
+        let replaced = 0;
+
+        if (serial === courseNumber) {
+            templateKeys.forEach(key => {
+                if (knownTemplateName(node[key])) {
+                    node[key] = templateName;
+                    replaced++;
+                }
+            });
+        }
+
+        Object.keys(node).forEach(key => {
+            if (node[key] && typeof node[key] === 'object') {
+                replaced += replaceTemplatesForCourse(node[key], templateName, courseNumber, templateKeys, serial, depth + 1);
+            }
+        });
+
+        return replaced;
+    }
+
+    async function replayLearnedSave(templateName, courseNumber) {
+        const skeleton = loadTemplateSkeleton();
+        const win = pageWindow();
+        const fetchFn = win && typeof win.fetch === 'function' ? win.fetch : null;
+
+        if (!skeleton || !lastCheckTemplatesUrl || !fetchFn || courseNumber == null) {
+            return { ok: false, entries: [], status: 0 };
+        }
+
+        const got = await fetchFn(lastCheckTemplatesUrl, { credentials: 'include' });
+        const text = got && typeof got.text === 'function' ? await got.text() : '';
+        const data = JSON.parse(text);
+        const replaced = replaceTemplatesForCourse(data, templateName, courseNumber, skeleton.templateKeys, null, 0);
+
+        if (!replaced) return { ok: false, entries: summarizeTemplateBody(text).entries, status: 0, replaced: 0 };
+
+        const headers = { 'Content-Type': 'application/json' };
+
+        Object.keys(csrfHeaders).forEach(name => {
+            headers[name] = csrfHeaders[name];
+        });
+
+        const posted = await fetchFn(lastCheckTemplatesUrl, {
+            method: 'POST',
+            credentials: 'include',
+            headers: headers,
+            body: JSON.stringify(data)
+        });
+        const again = await fetchFn(lastCheckTemplatesUrl, { credentials: 'include' });
+        const savedText = again && typeof again.text === 'function' ? await again.text() : '';
+
+        return {
+            ok: !!(posted && (posted.ok || posted.status === 204)),
+            status: posted && posted.status || 0,
+            entries: summarizeTemplateBody(savedText).entries,
+            replaced: replaced
+        };
     }
 
     function bodyToText(body) {
@@ -1383,6 +1653,8 @@
         }
 
         if (originalOpen && originalSend) {
+            const originalSetHeader = XHR.prototype.setRequestHeader;
+
             XHR.prototype.open = function (method, url) {
                 this.__chartcheckTemplate = { method: method, url: url };
                 return originalOpen.apply(this, arguments);
@@ -1390,9 +1662,15 @@
             XHR.prototype.send = function (body) {
                 const info = this.__chartcheckTemplate || {};
 
-                noteTemplatePost(info.method, info.url, body);
+                noteTemplatePost(info.method, info.url, body, this.status);
                 return originalSend.apply(this, arguments);
             };
+            if (originalSetHeader) {
+                XHR.prototype.setRequestHeader = function (name, value) {
+                    rememberCsrfHeader(name, value);
+                    return originalSetHeader.apply(this, arguments);
+                };
+            }
         }
     }
 
@@ -1972,6 +2250,11 @@
             const earlyMiss = readingsIncludeOak([textsOf(at0), textsOf(at1)])
                 || !textsMatchIntent(textsOf(at0), templateName)
                 || !textsMatchIntent(textsOf(at1), templateName);
+            let replayResult = null;
+
+            if (loadTemplateSkeleton() && lastCheckTemplatesUrl) {
+                replayResult = await replayLearnedSave(templateName, highestCourseNumber(setRows));
+            }
 
             async function commit(robust) {
                 if (robust) setRows = writeAll(true);
@@ -1994,7 +2277,7 @@
 
             const resourceWatch = watchPageResources();
 
-            if (!earlyMiss) {
+            if (!replayResult && !earlyMiss) {
                 const first = await commit(false);
                 applied = first.applied;
                 yes = first.yes;
@@ -2012,7 +2295,9 @@
             const at3 = currentTemplateRows();
             const site = patientSiteSafe();
             const saveReport = formatSaveReport(watcher.writes());
-            const savedEntries = await readSavedEntries(watcher.writes().concat(watcher.gets()), watcher.fetchSaved);
+            const savedEntries = replayResult && replayResult.entries && replayResult.entries.length
+                ? replayResult.entries
+                : await readSavedEntries(watcher.writes().concat(watcher.gets()), watcher.fetchSaved);
             const targetCourse = highestCourseNumber(setRows);
             const verdict = savedVerdict(savedEntries, targetCourse, templateIntent(templateName).site);
             const savedRead = await readSavedTemplate(watcher.gets(), watcher.fetchSaved);
@@ -2039,11 +2324,11 @@
                     ? templateStillOakWarning(site)
                     : templateMismatchWarning(shown) + ' It was not saved.');
 
-                warn(prefix + ' ' + diagnostic);
+                warn(prefix + ' ' + diagnostic + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
                 return false;
             }
 
-            warn((lead || TEMPLATE_NOT_CONFIRMED_WARNING) + ' ' + diagnostic);
+            warn((lead || TEMPLATE_NOT_CONFIRMED_WARNING) + ' ' + diagnostic + (loadTemplateSkeleton() ? '' : ' Do one manual save first so I can learn the format.'));
             return applied && yes && watcher.writes().length > 0;
         } catch (err) {
             let name = 'error';

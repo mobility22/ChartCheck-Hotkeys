@@ -28,8 +28,8 @@ const BLANK = 'The check template is not selected. Select the RCO or ROS templat
 const NOT_LOADED = 'Template not loaded. The current course check template did not appear. Review is stopped.';
 const UNVERIFIED = 'Template needed / cannot verify template';
 
-ok('@version 3.70', /@version\s+3\.70\b/.test(src));
-ok('no leftover 3.69', !/\b3\.69\b/.test(src));
+ok('@version 3.71', /@version\s+3\.71\b/.test(src));
+ok('no leftover 3.70', !/\b3\.70\b/.test(src));
 ok('OAK warning is unchanged', src.includes(OAK));
 ok('blank template warning is present', src.includes(BLANK));
 ok('not-loaded warning is present', src.includes(NOT_LOADED));
