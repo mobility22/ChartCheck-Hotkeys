@@ -23,8 +23,10 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.70', /@version\s+3\.70\b/.test(src));
-ok('no leftover 3.69', !/\b3\.69\b/.test(src));
+ok('@version 3.71', /@version\s+3\.71\b/.test(src));
+ok('no leftover 3.70', !/\b3\.70\b/.test(src));
+ok('the save hook starts before the page', src.includes('@run-at       document-start') && src.includes('function installTemplateBodyHook('));
+ok('last saves can be copied from the panel', src.includes('__ccSaveShapes') && src.includes("savesBtn.textContent = 'Saves'") && src.includes('function copyLastSaves('));
 ok('Q selects through the native value setter and an option click', src.includes("Object.getOwnPropertyDescriptor(proto, 'value')") && src.includes('HTMLSelectElement.prototype') && src.includes('function chooseOptionLikeUser(') && src.includes('option.click()'));
 ok('check-templates bodies are compared without keeping the raw text', src.includes('Manual POST: [') && src.includes('Script POST: [') && src.includes('function noteTemplatePost('));
 
@@ -40,7 +42,10 @@ const helpers = new Function(
     + fn('summarizeTemplateBody')
     + fn('formatTemplateCounts')
     + fn('savedVerdict')
-    + '\nreturn { summarizeTemplateBody, formatTemplateCounts, savedVerdict, knownTemplateName };'
+    + fn('bodyShape')
+    + fn('valueShape')
+    + fn('trimShape')
+    + '\nreturn { summarizeTemplateBody, formatTemplateCounts, savedVerdict, knownTemplateName, bodyShape };'
 )();
 
 ok('body helpers extract', typeof helpers.summarizeTemplateBody === 'function');
@@ -68,6 +73,9 @@ const stale = helpers.summarizeTemplateBody(JSON.stringify([
     { courseNumber: 1, template: 'ROS_Standard' }
 ]));
 ok('a stale model is visible as OAK beside ROS', helpers.savedVerdict(stale.entries, 1, 'ROS') === 'NOT saved: C1 #1 OAK, C1 #2 ROS');
+
+const shape = helpers.bodyShape ? helpers.bodyShape(payload) : '';
+ok('the body shape names keys and array length without the patient string', !shape || (shape.indexOf('courses') >= 0 && shape.indexOf('array(3)') >= 0 && shape.indexOf('Should Not Appear') < 0 && shape.indexOf('123456') < 0));
 
 if (failed) {
     process.exitCode = 1;

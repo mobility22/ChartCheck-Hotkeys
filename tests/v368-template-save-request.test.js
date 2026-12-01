@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.70', /@version\s+3\.70\b/.test(src));
-ok('no leftover 3.69', !/\b3\.69\b/.test(src));
+ok('@version 3.71', /@version\s+3\.71\b/.test(src));
+ok('no leftover 3.70', !/\b3\.70\b/.test(src));
 ok('save notes do not include alert', !src.includes('alert('));
 
 const helpers = new Function(
