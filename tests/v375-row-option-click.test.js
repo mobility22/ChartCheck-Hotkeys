@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.78', /@version\s+3\.78\b/.test(src));
-ok('no leftover 3.77', !/\b3\.77\b/.test(src));
+ok('@version 3.79', /@version\s+3\.79\b/.test(src));
+ok('no leftover 3.78', !/\b3\.78\b/.test(src));
 ok('template save does not use alert', !src.includes('alert('));
 ok('Q does not write dropdowns', !/function clickExactTemplateOption\(/.test(src) && !/function writeTemplateOption\(/.test(src));
 

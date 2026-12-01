@@ -10,18 +10,18 @@ function ok(name, cond) {
     if (!cond) failed++;
 }
 
-ok('@version 3.78', /@version\s+3\.78\b/.test(src));
-ok('no leftover 3.77', !/\b3\.77\b/.test(src));
+ok('@version 3.79', /@version\s+3\.79\b/.test(src));
+ok('no leftover 3.78', !/\b3\.78\b/.test(src));
 ok('panel title uses SCRIPT_VERSION', src.includes("titleText.textContent = 'ChartCheck v' + SCRIPT_VERSION"));
 
 const buttonOrder = src.slice(
     src.indexOf('        const buttonOrder = ['),
     src.indexOf('        ];', src.indexOf('        const buttonOrder = ['))
 );
-ok('final grid order through Delay, templates, Fail, then Stop',
-    /'S',\s*'A',\s*'⌃⇧R',\s*'R',\s*'NONSTOP',\s*'DELAY',\s*'Q',\s*'W',\s*'⇧Q',\s*'⇧W',\s*'D',\s*'F',\s*'X'/.test(buttonOrder));
-ok('layout comment matches the swapped grid',
-    src.includes('// Auto-approve | Review') && src.includes('// Nonstop | Delay') && !src.includes('// Auto-approve | Nonstop') && !src.includes('// Review | Delay'));
+ok('final grid order is Next, Review, Nonstop, Delay, templates, Auto-approve, Approve, Fail, Stop',
+    /'S',\s*'R',\s*'NONSTOP',\s*'DELAY',\s*'Q',\s*'W',\s*'⇧Q',\s*'⇧W',\s*'⌃⇧R',\s*'A',\s*'D',\s*'F',\s*'X'/.test(buttonOrder));
+ok('layout comment matches the grid',
+    src.includes('// Next | Review') && src.includes('// Nonstop | Delay') && src.includes('// Auto-approve | Approve') && !src.includes('// Auto-approve | Review') && !src.includes('// Review | Delay'));
 ok('switches were not moved to a bottom panel group', !src.includes('chartcheck-switches') && !src.includes('reviewSwitchActions') && !src.includes('chartcheck-help-spacer'));
 ok('reset button stays on the Rancho count line', src.includes("ranchoLine.appendChild(resetBtn)") && src.includes("resetBtn.textContent = '↺'") && src.includes('resetPersistedSiteCounts();'));
 ok('site counts stay in the status block', src.includes("rosevilleEl.className = 'chartcheck-roseville-count'") && src.includes("ranchoEl.className = 'chartcheck-rancho-count'"));
