@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.79
+// @version      3.80
 // @match        https://10.231.132.118/*
 // @run-at       document-start
 // @grant        GM_info
@@ -203,8 +203,22 @@
 
         reviewState.textContent = statusText;
         reviewState.style.color = statusColor;
-        rosevilleEl.textContent = String(rosevilleReviewCount);
-        ranchoEl.textContent = String(ranchoReviewCount);
+
+        const rosevilleText = formatSiteCount(
+            'ROS',
+            rosevilleReviewCount,
+            rosevilleStandardCount,
+            rosevilleSbrtCount
+        );
+        const ranchoText = formatSiteCount(
+            'RCO',
+            ranchoReviewCount,
+            ranchoStandardCount,
+            ranchoSbrtCount
+        );
+
+        if (rosevilleEl.textContent !== rosevilleText) rosevilleEl.textContent = rosevilleText;
+        if (ranchoEl.textContent !== ranchoText) ranchoEl.textContent = ranchoText;
     }
 
     function setReviewNote(text, reason) {
@@ -238,8 +252,6 @@
         status.appendChild(reviewState);
         status.appendChild(document.createElement('br'));
 
-        status.appendChild(document.createTextNode('Roseville Count: '));
-
         const rosevilleEl = document.createElement('span');
         rosevilleEl.className = 'chartcheck-roseville-count';
         status.appendChild(rosevilleEl);
@@ -247,7 +259,6 @@
 
         const ranchoLine = document.createElement('span');
         ranchoLine.className = 'chartcheck-rancho-line';
-        ranchoLine.appendChild(document.createTextNode('Rancho Count: '));
 
         const ranchoEl = document.createElement('span');
         ranchoEl.className = 'chartcheck-rancho-count';
@@ -281,8 +292,79 @@
 
     const SITE_COUNT_KEYS = {
         roseville: 'chartcheck.rosevilleReviewCount',
-        rancho: 'chartcheck.ranchoReviewCount'
+        rancho: 'chartcheck.ranchoReviewCount',
+        rosevilleStandard: 'chartcheck.rosevilleStandardCount',
+        rosevilleSbrt: 'chartcheck.rosevilleSbrtCount',
+        ranchoStandard: 'chartcheck.ranchoStandardCount',
+        ranchoSbrt: 'chartcheck.ranchoSbrtCount'
     };
+
+    let rosevilleStandardCount = 0;
+    let rosevilleSbrtCount = 0;
+    let ranchoStandardCount = 0;
+    let ranchoSbrtCount = 0;
+
+    // ROS 12 / 9 / 3 means total / standard / sbrt. RCO uses the same shape.
+    function formatSiteCount(label, total, standard, sbrt) {
+        return label + ' ' + total + ' / ' + standard + ' / ' + sbrt;
+    }
+
+    // *_Standard is Standard. *_SBRT and *_SRS are SBRT. Anything else,
+    // including a blank or unselected option, is total-only.
+    function countBucketForTemplate(text) {
+        const value = String(text || '')
+            .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\ufeff]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        if (!value) return '';
+
+        const sbrt = /sbrt|srs/i.test(value);
+        const standard = /standard/i.test(value);
+
+        if (sbrt === standard) return '';
+        if (sbrt) return 'sbrt';
+
+        return 'standard';
+    }
+
+    // Every selected row in the latest course must agree. A blank row,
+    // an unreadable row, or a mix of Standard and SBRT stays in the total.
+    function countBucketForCourseRows(rows) {
+        const list = Array.isArray(rows) ? rows : [];
+
+        if (!list.length) return '';
+
+        let bucket = '';
+
+        for (let i = 0; i < list.length; i++) {
+            const row = list[i];
+            const text = row && typeof row === 'object' ? row.text : row;
+            const next = countBucketForTemplate(text);
+
+            if (!next) return '';
+            if (!bucket) bucket = next;
+            else if (bucket !== next) return '';
+        }
+
+        return bucket;
+    }
+
+    function countBucketForAssessment(assessment) {
+        if (!assessment) return '';
+
+        return countBucketForCourseRows(assessment.current);
+    }
+
+    function reviewedChartBucket() {
+        if (typeof readCurrentCourseAssessment !== 'function') return '';
+
+        try {
+            return countBucketForAssessment(readCurrentCourseAssessment());
+        } catch (err) {
+            return '';
+        }
+    }
 
     function readStoredCount(key) {
         if (typeof GM_getValue !== 'function') return 0;
@@ -297,6 +379,10 @@
     function loadSiteCounts() {
         rosevilleReviewCount = readStoredCount(SITE_COUNT_KEYS.roseville);
         ranchoReviewCount = readStoredCount(SITE_COUNT_KEYS.rancho);
+        rosevilleStandardCount = readStoredCount(SITE_COUNT_KEYS.rosevilleStandard);
+        rosevilleSbrtCount = readStoredCount(SITE_COUNT_KEYS.rosevilleSbrt);
+        ranchoStandardCount = readStoredCount(SITE_COUNT_KEYS.ranchoStandard);
+        ranchoSbrtCount = readStoredCount(SITE_COUNT_KEYS.ranchoSbrt);
     }
 
     function persistSiteCounts() {
@@ -304,6 +390,10 @@
 
         GM_setValue(SITE_COUNT_KEYS.roseville, rosevilleReviewCount);
         GM_setValue(SITE_COUNT_KEYS.rancho, ranchoReviewCount);
+        GM_setValue(SITE_COUNT_KEYS.rosevilleStandard, rosevilleStandardCount);
+        GM_setValue(SITE_COUNT_KEYS.rosevilleSbrt, rosevilleSbrtCount);
+        GM_setValue(SITE_COUNT_KEYS.ranchoStandard, ranchoStandardCount);
+        GM_setValue(SITE_COUNT_KEYS.ranchoSbrt, ranchoSbrtCount);
     }
 
     // The panel reset control clears the site counts. A review run
@@ -311,6 +401,10 @@
     function resetPersistedSiteCounts() {
         rosevilleReviewCount = 0;
         ranchoReviewCount = 0;
+        rosevilleStandardCount = 0;
+        rosevilleSbrtCount = 0;
+        ranchoStandardCount = 0;
+        ranchoSbrtCount = 0;
         persistSiteCounts();
         updateOverlay();
         console.log('counters reset');
@@ -319,6 +413,9 @@
     // Called once when a review or auto-approve pass reaches a chart,
     // before the OAK, FAIL, and end-of-list checks. The chart on screen
     // is included. Moving to the next chart does not count it again.
+    // Standard and SBRT come from the latest course only. An older
+    // course is ignored. A missing or unselected template adds to the
+    // total and not to either part.
     // autoReviewCount is the per-run total, including a center line that
     // is neither Roseville nor Rancho. Those unknown charts are not added
     // to either panel count. The run total is what the every-fifth queue
@@ -327,10 +424,16 @@
     function recordReviewedChart(site) {
         autoReviewCount++;
 
+        const bucket = reviewedChartBucket();
+
         if (site === 'roseville') {
             rosevilleReviewCount++;
+            if (bucket === 'standard') rosevilleStandardCount++;
+            else if (bucket === 'sbrt') rosevilleSbrtCount++;
         } else if (site === 'rancho') {
             ranchoReviewCount++;
+            if (bucket === 'standard') ranchoStandardCount++;
+            else if (bucket === 'sbrt') ranchoSbrtCount++;
         }
 
         persistSiteCounts();
@@ -6521,6 +6624,12 @@
             #chartcheck-panel .chartcheck-review-note.chartcheck-review-note-on {
                 display: block;
                 pointer-events: auto;
+            }
+
+            #chartcheck-panel .chartcheck-roseville-count,
+            #chartcheck-panel .chartcheck-rancho-count {
+                white-space: nowrap;
+                font-variant-numeric: tabular-nums;
             }
 
             #chartcheck-panel .chartcheck-rancho-line {
