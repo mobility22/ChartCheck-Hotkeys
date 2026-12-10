@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChartCheck Hotkeys
-// @version      3.80
+// @version      3.81
 // @match        https://10.231.132.118/*
 // @run-at       document-start
 // @grant        GM_info
@@ -296,13 +296,18 @@
         rosevilleStandard: 'chartcheck.rosevilleStandardCount',
         rosevilleSbrt: 'chartcheck.rosevilleSbrtCount',
         ranchoStandard: 'chartcheck.ranchoStandardCount',
-        ranchoSbrt: 'chartcheck.ranchoSbrtCount'
+        ranchoSbrt: 'chartcheck.ranchoSbrtCount',
+        seen: 'chartcheck.reviewedChartKeys'
     };
 
     let rosevilleStandardCount = 0;
     let rosevilleSbrtCount = 0;
     let ranchoStandardCount = 0;
     let ranchoSbrtCount = 0;
+    // Hash -> "skip" or "total|site" / "standard|site" / "sbrt|site".
+    // The hash is of the internal patient id. The id is not stored.
+    let reviewedCharts = {};
+    let reviewedChartsLoaded = false;
 
     // ROS 12 / 9 / 3 means total / standard / sbrt. RCO uses the same shape.
     function formatSiteCount(label, total, standard, sbrt) {
@@ -310,7 +315,7 @@
     }
 
     // *_Standard is Standard. *_SBRT and *_SRS are SBRT. Anything else,
-    // including a blank or unselected option, is total-only.
+    // including a blank or unselected option, is not a part count.
     function countBucketForTemplate(text) {
         const value = String(text || '')
             .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\ufeff]/g, ' ')
@@ -329,7 +334,7 @@
     }
 
     // Every selected row in the latest course must agree. A blank row,
-    // an unreadable row, or a mix of Standard and SBRT stays in the total.
+    // an unreadable row, or a mix of Standard and SBRT is not a part count.
     function countBucketForCourseRows(rows) {
         const list = Array.isArray(rows) ? rows : [];
 
@@ -356,14 +361,175 @@
         return countBucketForCourseRows(assessment.current);
     }
 
-    function reviewedChartBucket() {
-        if (typeof readCurrentCourseAssessment !== 'function') return '';
+    function templateRowText(row) {
+        if (row && typeof row === 'object') return row.text;
+
+        return row;
+    }
+
+    // Blank text and an unselected placeholder are not a template.
+    // OAK and any other selected value are not this case.
+    function isUnsetTemplateText(text) {
+        const value = String(text || '')
+            .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\ufeff]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        if (!value) return true;
+        if (/^[-–—]+$/.test(value)) return true;
+        if (/^(select|choose|none|n\/a|na|unselected|not selected)(\b|\s|$)/i.test(value)) return true;
+
+        return false;
+    }
+
+    // skip: latest course has no template selected, so it is not counted.
+    // total: the template could not be read, or it is set but is not
+    // Standard or SBRT. standard / sbrt: the latest course agrees.
+    function reviewedChartOutcome() {
+        if (typeof readCurrentCourseAssessment !== 'function') return 'total';
+
+        let assessment = null;
 
         try {
-            return countBucketForAssessment(readCurrentCourseAssessment());
+            assessment = readCurrentCourseAssessment();
         } catch (err) {
-            return '';
+            return 'total';
         }
+
+        if (!assessment) return 'total';
+
+        const rows = Array.isArray(assessment.current) ? assessment.current : null;
+
+        if (!rows || !rows.length) return 'total';
+
+        let unset = 0;
+
+        for (let i = 0; i < rows.length; i++) {
+            if (isUnsetTemplateText(templateRowText(rows[i]))) unset++;
+        }
+
+        if (unset === rows.length) return 'skip';
+
+        const bucket = countBucketForCourseRows(rows);
+
+        if (bucket === 'standard' || bucket === 'sbrt') return bucket;
+
+        return 'total';
+    }
+
+    // Sync hash of the internal id. Only the hex digest is kept.
+    function hashChartId(value) {
+        const text = String(value);
+        let a = 0x811c9dc5;
+        let b = 0x811c9dc5 ^ 0x01000193;
+        let c = 0x811c9dc5 ^ 0x811c9dc5;
+        let d = 0x01000193;
+
+        for (let i = 0; i < text.length; i++) {
+            const code = text.charCodeAt(i);
+
+            a = Math.imul(a ^ code, 0x01000193);
+            b = Math.imul(b ^ (code + 0x9e), 0x01000193);
+            c = Math.imul(c ^ (code << 1), 0x01000193);
+            d = Math.imul(d ^ (code + i), 0x01000193);
+        }
+
+        function hex(n) {
+            return (n >>> 0).toString(16).padStart(8, '0');
+        }
+
+        return hex(a) + hex(b) + hex(c) + hex(d);
+    }
+
+    // Internal patient id from the page or URL. A display name is ignored.
+    function chartIdMaterial(value) {
+        const text = String(value || '')
+            .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\ufeff]/g, ' ')
+            .trim();
+
+        if (!text || text.length > 128) return '';
+        if (/[A-Za-z]/.test(text) && /[\s,]/.test(text)) return '';
+
+        return text;
+    }
+
+    function reviewedChartKey() {
+        let raw = '';
+
+        try {
+            if (typeof currentPatientId === 'function') raw = currentPatientId();
+        } catch (err) {
+            raw = '';
+        }
+
+        const material = chartIdMaterial(raw);
+
+        if (!material) return '';
+
+        return hashChartId(material);
+    }
+
+    function packChartEntry(bucket, site) {
+        if (bucket !== 'total' && bucket !== 'standard' && bucket !== 'sbrt') return '';
+        if (site !== 'roseville' && site !== 'rancho') return '';
+
+        return bucket + '|' + site;
+    }
+
+    function normalizeChartEntry(value) {
+        const text = String(value || '');
+
+        if (text === 'skip') return 'skip';
+
+        const parts = text.split('|');
+
+        if (parts.length !== 2) return '';
+        if (parts[0] !== 'total' && parts[0] !== 'standard' && parts[0] !== 'sbrt') return '';
+        if (parts[1] !== 'roseville' && parts[1] !== 'rancho') return '';
+
+        return text;
+    }
+
+    function readReviewedCharts() {
+        if (typeof GM_getValue !== 'function') return {};
+
+        const raw = GM_getValue(SITE_COUNT_KEYS.seen, '');
+        let parsed = null;
+
+        if (typeof raw === 'string') {
+            if (!raw) return {};
+
+            try {
+                parsed = JSON.parse(raw);
+            } catch (err) {
+                return {};
+            }
+        } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            parsed = raw;
+        } else {
+            return {};
+        }
+
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+
+        const out = {};
+
+        Object.keys(parsed).forEach(key => {
+            if (!/^[0-9a-f]{32}$/.test(key)) return;
+
+            const value = normalizeChartEntry(parsed[key]);
+
+            if (value) out[key] = value;
+        });
+
+        return out;
+    }
+
+    function ensureReviewedCharts() {
+        if (reviewedChartsLoaded) return;
+
+        reviewedCharts = readReviewedCharts();
+        reviewedChartsLoaded = true;
     }
 
     function readStoredCount(key) {
@@ -383,21 +549,26 @@
         rosevilleSbrtCount = readStoredCount(SITE_COUNT_KEYS.rosevilleSbrt);
         ranchoStandardCount = readStoredCount(SITE_COUNT_KEYS.ranchoStandard);
         ranchoSbrtCount = readStoredCount(SITE_COUNT_KEYS.ranchoSbrt);
+        reviewedCharts = readReviewedCharts();
+        reviewedChartsLoaded = true;
     }
 
     function persistSiteCounts() {
         if (typeof GM_setValue !== 'function') return;
 
+        ensureReviewedCharts();
         GM_setValue(SITE_COUNT_KEYS.roseville, rosevilleReviewCount);
         GM_setValue(SITE_COUNT_KEYS.rancho, ranchoReviewCount);
         GM_setValue(SITE_COUNT_KEYS.rosevilleStandard, rosevilleStandardCount);
         GM_setValue(SITE_COUNT_KEYS.rosevilleSbrt, rosevilleSbrtCount);
         GM_setValue(SITE_COUNT_KEYS.ranchoStandard, ranchoStandardCount);
         GM_setValue(SITE_COUNT_KEYS.ranchoSbrt, ranchoSbrtCount);
+        GM_setValue(SITE_COUNT_KEYS.seen, JSON.stringify(reviewedCharts));
     }
 
-    // The panel reset control clears the site counts. A review run
-    // also clears them when it starts on the first patient in the list.
+    // The panel reset control clears the site counts and the chart keys.
+    // A review run also clears them when it starts on the first patient
+    // in the list. That is the start of a new counting period.
     function resetPersistedSiteCounts() {
         rosevilleReviewCount = 0;
         ranchoReviewCount = 0;
@@ -405,6 +576,8 @@
         rosevilleSbrtCount = 0;
         ranchoStandardCount = 0;
         ranchoSbrtCount = 0;
+        reviewedCharts = {};
+        reviewedChartsLoaded = true;
         persistSiteCounts();
         updateOverlay();
         console.log('counters reset');
@@ -414,8 +587,10 @@
     // before the OAK, FAIL, and end-of-list checks. The chart on screen
     // is included. Moving to the next chart does not count it again.
     // Standard and SBRT come from the latest course only. An older
-    // course is ignored. A missing or unselected template adds to the
-    // total and not to either part.
+    // course is ignored. A latest course with no template selected is
+    // not counted. A template that cannot be read counts in the total
+    // only. Each chart counts once until the counts are reset. A later
+    // read that finds Standard or SBRT updates that one entry.
     // autoReviewCount is the per-run total, including a center line that
     // is neither Roseville nor Rancho. Those unknown charts are not added
     // to either panel count. The run total is what the every-fifth queue
@@ -424,7 +599,83 @@
     function recordReviewedChart(site) {
         autoReviewCount++;
 
-        const bucket = reviewedChartBucket();
+        const outcome = reviewedChartOutcome();
+        const knownSite = site === 'roseville' || site === 'rancho';
+
+        if (knownSite) applyReviewedChart(site, outcome);
+
+        persistSiteCounts();
+    }
+
+    function applyReviewedChart(site, outcome) {
+        ensureReviewedCharts();
+
+        const key = reviewedChartKey();
+
+        if (!key) {
+            if (outcome !== 'skip') addSiteCount(site, outcome);
+            return;
+        }
+
+        const prev = reviewedCharts[key] || '';
+        const prevBucket = prev ? prev.split('|')[0] : '';
+        const prevSite = prev.indexOf('|') === -1 ? '' : prev.split('|')[1];
+        const countedSite = prevSite === 'roseville' || prevSite === 'rancho' ? prevSite : site;
+
+        if (!prevBucket) {
+            if (outcome !== 'skip') addSiteCount(site, outcome);
+
+            const packed = outcome === 'skip'
+                ? 'skip'
+                : packChartEntry(outcome === 'standard' || outcome === 'sbrt' ? outcome : 'total', site);
+
+            if (packed) reviewedCharts[key] = packed;
+            return;
+        }
+
+        if (prevBucket === 'skip') {
+            if (outcome !== 'standard' && outcome !== 'sbrt') return;
+
+            addSiteCount(site, outcome);
+
+            const packed = packChartEntry(outcome, site);
+
+            if (packed) reviewedCharts[key] = packed;
+            return;
+        }
+
+        if (outcome === 'skip') {
+            if (prevBucket === 'total') {
+                removeSiteTotal(countedSite);
+                reviewedCharts[key] = 'skip';
+            }
+            return;
+        }
+
+        if (prevBucket === 'total' && (outcome === 'standard' || outcome === 'sbrt')) {
+            addSitePart(countedSite, outcome);
+
+            const packed = packChartEntry(outcome, countedSite);
+
+            if (packed) reviewedCharts[key] = packed;
+            return;
+        }
+
+        if (
+            (prevBucket === 'standard' || prevBucket === 'sbrt')
+            && (outcome === 'standard' || outcome === 'sbrt')
+            && prevBucket !== outcome
+        ) {
+            moveSitePart(countedSite, prevBucket, outcome);
+
+            const packed = packChartEntry(outcome, countedSite);
+
+            if (packed) reviewedCharts[key] = packed;
+        }
+    }
+
+    function addSiteCount(site, outcome) {
+        const bucket = outcome === 'standard' || outcome === 'sbrt' ? outcome : '';
 
         if (site === 'roseville') {
             rosevilleReviewCount++;
@@ -435,8 +686,56 @@
             if (bucket === 'standard') ranchoStandardCount++;
             else if (bucket === 'sbrt') ranchoSbrtCount++;
         }
+    }
 
-        persistSiteCounts();
+    function addSitePart(site, bucket) {
+        if (bucket !== 'standard' && bucket !== 'sbrt') return;
+
+        if (site === 'roseville') {
+            if (bucket === 'standard') rosevilleStandardCount++;
+            else rosevilleSbrtCount++;
+        } else if (site === 'rancho') {
+            if (bucket === 'standard') ranchoStandardCount++;
+            else ranchoSbrtCount++;
+        }
+    }
+
+    function removeSiteTotal(site) {
+        if (site === 'roseville') {
+            if (rosevilleReviewCount > 0) rosevilleReviewCount--;
+        } else if (site === 'rancho') {
+            if (ranchoReviewCount > 0) ranchoReviewCount--;
+        }
+    }
+
+    function moveSitePart(site, from, to) {
+        if (from === to) return;
+
+        let moved = false;
+
+        if (site === 'roseville') {
+            if (from === 'standard' && rosevilleStandardCount > 0) {
+                rosevilleStandardCount--;
+                moved = true;
+            } else if (from === 'sbrt' && rosevilleSbrtCount > 0) {
+                rosevilleSbrtCount--;
+                moved = true;
+            }
+
+            if (moved && to === 'standard') rosevilleStandardCount++;
+            else if (moved && to === 'sbrt') rosevilleSbrtCount++;
+        } else if (site === 'rancho') {
+            if (from === 'standard' && ranchoStandardCount > 0) {
+                ranchoStandardCount--;
+                moved = true;
+            } else if (from === 'sbrt' && ranchoSbrtCount > 0) {
+                ranchoSbrtCount--;
+                moved = true;
+            }
+
+            if (moved && to === 'standard') ranchoStandardCount++;
+            else if (moved && to === 'sbrt') ranchoSbrtCount++;
+        }
     }
 
     // ============================================================
