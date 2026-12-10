@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.80', /@version\s+3\.80\b/.test(src));
-ok('no leftover 3.79', !/\b3\.79\b/.test(src));
+ok('@version 3.81', /@version\s+3\.81\b/.test(src));
+ok('no leftover 3.80', !/\b3\.80\b/.test(src));
 ok('a label class changes only when the mute state differs', src.includes('if (has === mute) return'));
 ok('Review is a grid button and the panel stays draggable', !src.includes('chartcheck-review-corner') && !src.includes('chartcheck-review-spacer') && !src.includes('chartcheck-title-actions') && src.includes('makePanelDraggable(root, title)') && src.includes("name: 'Review'") && src.includes("button: 'R'"));
 

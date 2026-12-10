@@ -30,8 +30,8 @@ function sliceFn(startMarker, endMarker) {
     return src.slice(start, end);
 }
 
-ok('@version 3.80', /@version\s+3\.80\b/.test(src));
-ok('no leftover 3.79', !/\b3\.79\b/.test(src));
+ok('@version 3.81', /@version\s+3\.81\b/.test(src));
+ok('no leftover 3.80', !/\b3\.80\b/.test(src));
 ok('count lines use the compact total / standard / sbrt form', src.includes("return label + ' ' + total + ' / ' + standard + ' / ' + sbrt") && src.includes("formatSiteCount(\n            'ROS'") && src.includes("formatSiteCount(\n            'RCO'"));
 ok('the long site count labels are not kept', !src.includes('Roseville Count:') && !src.includes('Rancho Count:'));
 
@@ -148,6 +148,9 @@ function makeCounts(store, box) {
         + '  if (box.boom) throw new Error("unread");\n'
         + '  return box.assessment;\n'
         + '}\n'
+        + 'function currentPatientId() {\n'
+        + '  return box.chartId || "";\n'
+        + '}\n'
         + countSrc
         + '\nreturn {\n'
         + '  loadSiteCounts, resetPersistedSiteCounts, recordReviewedChart, formatSiteCount, SITE_COUNT_KEYS,\n'
@@ -195,18 +198,23 @@ ok('Rancho latest SBRT counts as SBRT even when the older course is Standard', a
 
 box.assessment = { current: [{ text: '' }] };
 api.recordReviewedChart('roseville');
-ok('an unreadable template adds to the total only', api.getRoseville() === 2 && api.getRosevilleStandard() === 1 && api.getRosevilleSbrt() === 0);
+ok('a blank template is not counted', api.getRoseville() === 1 && api.getRosevilleStandard() === 1 && api.getRosevilleSbrt() === 0 && api.getAuto() === 3);
 ok('standard plus sbrt never exceeds the total', api.getRosevilleStandard() + api.getRosevilleSbrt() <= api.getRoseville() && api.getRanchoStandard() + api.getRanchoSbrt() <= api.getRancho());
+
+box.assessment = { current: [{ text: 'Select' }] };
+api.recordReviewedChart('roseville');
+ok('an unselected template is not counted', api.getRoseville() === 1 && api.getRosevilleStandard() === 1 && api.getRosevilleSbrt() === 0);
 
 box.boom = true;
 api.recordReviewedChart('roseville');
-ok('a failed template read still counts the total once', api.getRoseville() === 3 && api.getRosevilleStandard() === 1 && api.getRosevilleSbrt() === 0);
+ok('a failed template read still counts the total once', api.getRoseville() === 2 && api.getRosevilleStandard() === 1 && api.getRosevilleSbrt() === 0);
 
-ok('the split counts are stored on their own keys', store[api.SITE_COUNT_KEYS.roseville] === 3 && store[api.SITE_COUNT_KEYS.rosevilleStandard] === 1 && store[api.SITE_COUNT_KEYS.rosevilleSbrt] === 0 && store[api.SITE_COUNT_KEYS.rancho] === 1 && store[api.SITE_COUNT_KEYS.ranchoSbrt] === 1 && store[api.SITE_COUNT_KEYS.ranchoStandard] === 0);
+ok('the split counts are stored on their own keys', store[api.SITE_COUNT_KEYS.roseville] === 2 && store[api.SITE_COUNT_KEYS.rosevilleStandard] === 1 && store[api.SITE_COUNT_KEYS.rosevilleSbrt] === 0 && store[api.SITE_COUNT_KEYS.rancho] === 1 && store[api.SITE_COUNT_KEYS.ranchoSbrt] === 1 && store[api.SITE_COUNT_KEYS.ranchoStandard] === 0);
 
-const reloaded = makeCounts(store, { logs: [], boom: false, assessment: null });
+const reloadBox = { logs: [], boom: false, assessment: null, chartId: '' };
+const reloaded = makeCounts(store, reloadBox);
 reloaded.loadSiteCounts();
-ok('reload restores total, standard, and sbrt', reloaded.getRoseville() === 3 && reloaded.getRosevilleStandard() === 1 && reloaded.getRosevilleSbrt() === 0 && reloaded.getRancho() === 1 && reloaded.getRanchoSbrt() === 1);
+ok('reload restores total, standard, and sbrt', reloaded.getRoseville() === 2 && reloaded.getRosevilleStandard() === 1 && reloaded.getRosevilleSbrt() === 0 && reloaded.getRancho() === 1 && reloaded.getRanchoSbrt() === 1);
 
 const missing = makeCounts({}, { logs: [], boom: false, assessment: null });
 missing.loadSiteCounts();
@@ -223,6 +231,86 @@ ok('invalid stored counters load as 0', invalid.getRoseville() === 0 && invalid.
 reloaded.resetPersistedSiteCounts();
 ok('reset clears total, standard, and sbrt', reloaded.getRoseville() === 0 && reloaded.getRosevilleStandard() === 0 && reloaded.getRosevilleSbrt() === 0 && reloaded.getRancho() === 0 && reloaded.getRanchoStandard() === 0 && reloaded.getRanchoSbrt() === 0);
 ok('reset persists the zeros', store[api.SITE_COUNT_KEYS.rosevilleStandard] === 0 && store[api.SITE_COUNT_KEYS.rosevilleSbrt] === 0 && store[api.SITE_COUNT_KEYS.ranchoStandard] === 0 && store[api.SITE_COUNT_KEYS.ranchoSbrt] === 0 && store[api.SITE_COUNT_KEYS.roseville] === 0 && store[api.SITE_COUNT_KEYS.rancho] === 0);
+ok('reset clears the chart keys', store[api.SITE_COUNT_KEYS.seen] === '{}');
+
+const chartA = 'c-100';
+const chartB = 'c-200';
+reloadBox.boom = false;
+reloadBox.chartId = chartA;
+reloadBox.assessment = { current: [{ text: '' }] };
+reloaded.recordReviewedChart('roseville');
+reloaded.recordReviewedChart('roseville');
+ok('restarting a blank chart does not count it', reloaded.getRoseville() === 0 && reloaded.getRosevilleStandard() === 0 && reloaded.getRosevilleSbrt() === 0);
+ok('the stored chart key is a hash and the internal id is not stored', (() => {
+    const saved = String(store[api.SITE_COUNT_KEYS.seen] || '');
+    return saved.indexOf(chartA) < 0 && /[0-9a-f]{32}/.test(saved) && saved.indexOf('skip') >= 0;
+})());
+
+reloadBox.assessment = { current: [{ text: 'Select' }] };
+reloaded.recordReviewedChart('roseville');
+ok('an unselected restart of the same chart is still not counted', reloaded.getRoseville() === 0);
+
+reloadBox.assessment = { current: [{ text: 'ROS_Standard', courseName: 'C2- New' }] };
+reloaded.recordReviewedChart('roseville');
+ok('a template read on restart counts the chart once', reloaded.getRoseville() === 1 && reloaded.getRosevilleStandard() === 1 && reloaded.getRosevilleSbrt() === 0);
+reloaded.recordReviewedChart('roseville');
+ok('another restart of that chart does not count again', reloaded.getRoseville() === 1 && reloaded.getRosevilleStandard() === 1 && reloaded.getAuto() === 5);
+
+reloadBox.chartId = chartB;
+reloadBox.assessment = { current: [{ text: 'RCO_SBRT', courseName: 'C2- New' }] };
+reloaded.recordReviewedChart('rancho');
+reloaded.recordReviewedChart('rancho');
+ok('a different chart still counts once', reloaded.getRancho() === 1 && reloaded.getRanchoSbrt() === 1 && reloaded.getRanchoStandard() === 0);
+
+const kept = makeCounts(store, { logs: [], boom: false, assessment: { current: [{ text: 'RCO_SBRT', courseName: 'C2- New' }] }, chartId: chartB });
+kept.loadSiteCounts();
+kept.recordReviewedChart('rancho');
+ok('reload keeps the chart key so the same chart is not counted again', kept.getRancho() === 1 && kept.getRanchoSbrt() === 1 && String(store[api.SITE_COUNT_KEYS.seen] || '').indexOf(chartB) < 0);
+
+reloadBox.chartId = 'c-300';
+reloadBox.boom = true;
+reloadBox.assessment = null;
+reloaded.recordReviewedChart('roseville');
+reloaded.recordReviewedChart('roseville');
+ok('an unreadable chart counts in the total once across a restart', reloaded.getRoseville() === 2 && reloaded.getRosevilleStandard() === 1 && reloaded.getRosevilleSbrt() === 0);
+reloadBox.boom = false;
+reloadBox.assessment = { current: [{ text: 'ROS_SBRT/SRS', courseName: 'C2- New' }] };
+reloaded.recordReviewedChart('roseville');
+ok('a later SBRT read updates that one entry', reloaded.getRoseville() === 2 && reloaded.getRosevilleStandard() === 1 && reloaded.getRosevilleSbrt() === 1);
+reloaded.recordReviewedChart('roseville');
+ok('the updated entry does not count a second time', reloaded.getRoseville() === 2 && reloaded.getRosevilleSbrt() === 1);
+ok('standard plus sbrt still never exceeds the total', reloaded.getRosevilleStandard() + reloaded.getRosevilleSbrt() <= reloaded.getRoseville() && reloaded.getRanchoStandard() + reloaded.getRanchoSbrt() <= reloaded.getRancho());
+
+reloadBox.chartId = 'c-400';
+reloadBox.assessment = { current: [{ text: 'OAK' }] };
+const oakBefore = reloaded.getRoseville();
+reloaded.recordReviewedChart('roseville');
+reloaded.recordReviewedChart('roseville');
+ok('an OAK template still counts in the total once', reloaded.getRoseville() === oakBefore + 1 && reloaded.getRosevilleStandard() === 1);
+
+reloadBox.chartId = chartB;
+reloadBox.boom = false;
+reloadBox.assessment = { current: [{ text: '' }] };
+const ranchoBeforeBlank = reloaded.getRancho();
+const ranchoSbrtBeforeBlank = reloaded.getRanchoSbrt();
+reloaded.recordReviewedChart('rancho');
+ok('a blank reread does not drop a chart that already had a template', reloaded.getRancho() === ranchoBeforeBlank && reloaded.getRanchoSbrt() === ranchoSbrtBeforeBlank);
+
+reloadBox.chartId = 'c-500';
+reloadBox.boom = true;
+const beforeUnread = reloaded.getRancho();
+reloaded.recordReviewedChart('rancho');
+ok('an unreadable chart counts in the Rancho total once', reloaded.getRancho() === beforeUnread + 1);
+reloadBox.boom = false;
+reloadBox.assessment = { current: [{ text: '' }] };
+reloaded.recordReviewedChart('rancho');
+ok('a later blank read removes that total-only entry', reloaded.getRancho() === beforeUnread && reloaded.getRanchoSbrt() === ranchoSbrtBeforeBlank);
+
+reloadBox.chartId = chartA;
+reloadBox.assessment = { current: [{ text: 'ROS_Standard', courseName: 'C2- New' }] };
+reloaded.resetPersistedSiteCounts();
+reloaded.recordReviewedChart('roseville');
+ok('the counter reset lets the same chart count again', reloaded.getRoseville() === 1 && reloaded.getRosevilleStandard() === 1 && store[api.SITE_COUNT_KEYS.seen].indexOf(chartA) < 0);
 
 if (failed) {
     process.exitCode = 1;

@@ -28,8 +28,8 @@ const BLANK = 'The check template is not selected. Select the RCO template for t
 const UNVERIFIED = 'Template needed / cannot verify template';
 const WRONG = 'The check template does not match this site. Change it to the RCO template. Review is stopped.';
 
-ok('@version 3.80', /@version\s+3\.80\b/.test(src));
-ok('no leftover 3.79', !/\b3\.79\b/.test(src));
+ok('@version 3.81', /@version\s+3\.81\b/.test(src));
+ok('no leftover 3.80', !/\b3\.80\b/.test(src));
 ok('the template guard reads the page on every check', /async function haltReviewIfOakTemplate\(\) \{\s*const assessment = await waitForCurrentCourseAssessment\(readCurrentCourseAssessment\)/.test(src));
 ok('review, auto-approve, and approve once all use the template guard', /async function reviewUntilFail[\s\S]*await haltReviewIfOakTemplate\(\)/.test(src) && /async function reviewApproveUntilFail[\s\S]*await haltReviewIfOakTemplate\(\)/.test(src) && /function approveOnce\(\) \{[\s\S]*await haltReviewIfOakTemplate\(\)/.test(src));
 

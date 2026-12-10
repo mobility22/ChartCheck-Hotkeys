@@ -23,8 +23,8 @@ function fn(name) {
     return src.slice(lineStart, end);
 }
 
-ok('@version 3.80', /@version\s+3\.80\b/.test(src));
-ok('no leftover 3.79', !/\b3\.79\b/.test(src));
+ok('@version 3.81', /@version\s+3\.81\b/.test(src));
+ok('no leftover 3.80', !/\b3\.80\b/.test(src));
 
 const applyStart = src.indexOf('async function applyClickedTemplate(');
 const applyEnd = src.indexOf('function oakTemplateWarning', applyStart);
